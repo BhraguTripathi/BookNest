@@ -7,6 +7,8 @@ import com.booknest.android.data.local.LibraryEntryEntity
 import com.booknest.android.data.model.Book
 import com.booknest.android.data.model.LibraryBookItem
 import com.booknest.android.data.model.ReadingStatus
+import com.booknest.android.data.repository.ActiveLoan
+import com.booknest.android.data.repository.InternetArchiveSessionManager
 import com.booknest.android.data.repository.LibraryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,7 @@ data class MyLibraryUiState(
     val readingBooks: List<LibraryBookItem> = emptyList(),
     val savedBooks: List<LibraryBookItem> = emptyList(),
     val finishedBooks: List<LibraryBookItem> = emptyList(),
+    val activeLoans: Map<String, ActiveLoan> = emptyMap(),
     val suggestedClassics: List<Book> = CuratedCatalog.classics.take(6),
     val lastRemovedEntry: LibraryEntryEntity? = null
 ) {
@@ -37,23 +40,32 @@ data class MyLibraryUiState(
 
 @HiltViewModel
 class MyLibraryViewModel @Inject constructor(
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val iaSessionManager: InternetArchiveSessionManager
 ) : ViewModel() {
 
     private val selectedTabFlow = MutableStateFlow(0)
     private val tidyModeFlow = MutableStateFlow(false)
     private val removedEntryFlow = MutableStateFlow<LibraryEntryEntity?>(null)
 
+    init {
+        viewModelScope.launch {
+            runCatching { iaSessionManager.processExpiredLoans() }
+        }
+    }
+
     val uiState: StateFlow<MyLibraryUiState> = combine(
         libraryRepository.observeLibraryItems(),
+        iaSessionManager.activeLoans,
         selectedTabFlow,
         tidyModeFlow,
         removedEntryFlow
-    ) { items, tab, tidy, removed ->
+    ) { items, loans, tab, tidy, removed ->
         val reading = items.filter { it.status == ReadingStatus.READING }
         val saved = items.filter { it.onShelf && it.status != ReadingStatus.FINISHED }
         val finished = items.filter { it.status == ReadingStatus.FINISHED }
         val inLibraryIds = items.map { it.book.id }.toSet()
+        val liveLoans = loans.filterValues { !it.isExpired() }
 
         MyLibraryUiState(
             selectedTab = tab,
@@ -62,6 +74,7 @@ class MyLibraryViewModel @Inject constructor(
             readingBooks = reading,
             savedBooks = saved,
             finishedBooks = finished,
+            activeLoans = liveLoans,
             suggestedClassics = CuratedCatalog.classics.filterNot { it.id in inLibraryIds }.take(6),
             lastRemovedEntry = removed
         )
@@ -81,6 +94,12 @@ class MyLibraryViewModel @Inject constructor(
 
     fun removeBook(bookId: String) {
         viewModelScope.launch {
+            val activeLoan = iaSessionManager.getActiveLoan(bookId)
+            if (activeLoan != null) {
+                runCatching {
+                    iaSessionManager.returnBook(identifier = activeLoan.itemId, bookId = bookId)
+                }
+            }
             val prev = libraryRepository.removeFromLibrary(bookId)
             removedEntryFlow.value = prev
         }

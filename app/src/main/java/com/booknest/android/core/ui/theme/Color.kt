@@ -36,27 +36,27 @@ enum class ReaderTone(val label: String) {
 
     fun palette(): ReaderPalette = when (this) {
         WHITE -> ReaderPalette(
-            background = Color(0xFFFFFFFF),
+            background = Color(0xFFECEEF2),
             page = Color(0xFFFFFFFF),
             ink = Color(0xFF1D1F24),
             dim = Color(0xFF8A8F99),
-            edge = Color(0xFFE6E7EB),
+            edge = Color(0xFFDBDDE3),
             isDark = false
         )
         PAPER -> ReaderPalette(
-            background = Color(0xFFF2EFE8),
-            page = Color(0xFFFBF8F1),
-            ink = Color(0xFF2A2620),
-            dim = Color(0xFF9A9284),
-            edge = Color(0xFFE2DCCF),
+            background = Color(0xFFE7DEC9),
+            page = Color(0xFFFAF5E8),
+            ink = Color(0xFF2B241C),
+            dim = Color(0xFF8D8272),
+            edge = Color(0xFFD9CEB8),
             isDark = false
         )
         NIGHT -> ReaderPalette(
-            background = Color(0xFF121317),
+            background = Color(0xFF0E0F13),
             page = Color(0xFF1A1B20),
-            ink = Color(0xFFD9D6CF),
-            dim = Color(0xFF6F7380),
-            edge = Color(0xFF2A2C33),
+            ink = Color(0xFFD9D5CC),
+            dim = Color(0xFF727684),
+            edge = Color(0xFF2B2E36),
             isDark = true
         )
     }

@@ -26,8 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +55,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.booknest.android.core.ui.components.BookNestSolidButton
+import com.booknest.android.core.ui.components.InternetArchiveConnectDialog
 import com.booknest.android.core.ui.theme.BorderSubtle
 import com.booknest.android.core.ui.theme.CanvasLight
 import com.booknest.android.core.ui.theme.CharcoalDark
@@ -66,7 +73,9 @@ import com.booknest.android.core.ui.theme.InkPrimary
 import com.booknest.android.core.ui.theme.InkSecondary
 import com.booknest.android.core.ui.theme.InputFill
 import com.booknest.android.core.ui.theme.SurfaceWhite
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.BookSourceType
+import com.booknest.android.data.repository.InternetArchiveSessionManager
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -83,6 +92,12 @@ fun ProfileSourcesScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showEditNameDialog by remember { mutableStateOf(false) }
+    var showIaConnectDialog by remember { mutableStateOf(false) }
+    var showIaLoansDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshIaSession()
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -204,6 +219,184 @@ fun ProfileSourcesScreen(
                             label = "Highlights",
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+            }
+        }
+
+        // Internet Archive Lending Account card
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Lending Account",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = InkPrimary
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SurfaceWhite,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (state.iaSession.isConnected) Color(0xFFE6F4EA) else CoralSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (state.iaSession.isConnected) Icons.Rounded.CheckCircle else Icons.Rounded.AccountBalance,
+                                    contentDescription = null,
+                                    tint = if (state.iaSession.isConnected) Color(0xFF1E7E34) else CoralAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Internet Archive",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = if (state.iaSession.isConnected) {
+                                        "Connected as ${state.iaSession.accountLabel ?: "Member"}"
+                                    } else {
+                                        "Connect your free account to borrow & read lending books inside BookNest."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (state.iaSession.isConnected) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = InputFill,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showIaLoansDialog = true }
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "My Loans",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = InkPrimary
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = CoralSoft,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            viewModel.disconnectIaAccount()
+                                            Toast.makeText(
+                                                context,
+                                                "Disconnected Internet Archive account",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LinkOff,
+                                            contentDescription = null,
+                                            tint = CoralAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Disconnect",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = CoralAccent
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            BookNestSolidButton(
+                                text = "Connect Internet Archive",
+                                onClick = { showIaConnectDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reading Language preference (defaults to English across all books & search)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Reading Language",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = InkPrimary
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SurfaceWhite,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Books open in ${state.preferredLanguage.label} by default. You can also switch anytime inside the reader.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BookLanguage.entries.forEach { lang ->
+                                val selected = state.preferredLanguage == lang
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (selected) CharcoalDark else InputFill,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable { viewModel.setPreferredLanguage(lang) }
+                                ) {
+                                    Text(
+                                        text = lang.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) SurfaceWhite else InkPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -451,6 +644,39 @@ fun ProfileSourcesScreen(
                     Text("Cancel", color = InkSecondary)
                 }
             }
+        )
+    }
+
+    if (showIaConnectDialog) {
+        InternetArchiveConnectDialog(
+            onDismiss = {
+                showIaConnectDialog = false
+                viewModel.refreshIaSession()
+            },
+            onConnected = { session ->
+                showIaConnectDialog = false
+                viewModel.refreshIaSession()
+                Toast.makeText(
+                    context,
+                    "Connected as ${session.accountLabel ?: "Internet Archive Member"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onSignInWithEmail = viewModel::signInIa
+        )
+    }
+
+    if (showIaLoansDialog) {
+        InternetArchiveConnectDialog(
+            onDismiss = {
+                showIaLoansDialog = false
+                viewModel.refreshIaSession()
+            },
+            onConnected = { viewModel.refreshIaSession() },
+            initialUrl = InternetArchiveSessionManager.ARCHIVE_LOANS_URL,
+            title = "My Borrowed Books",
+            subtitle = "Manage your active Internet Archive loans",
+            autoCloseOnLogin = false
         )
     }
 }

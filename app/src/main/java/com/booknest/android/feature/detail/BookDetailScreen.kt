@@ -1,7 +1,6 @@
 package com.booknest.android.feature.detail
 
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,12 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +42,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,9 +67,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.SubcomposeAsyncImage
 import com.booknest.android.core.ui.components.BookCoverCard
 import com.booknest.android.core.ui.components.BookTypographicCover
+import com.booknest.android.core.ui.components.BorrowDurationDialog
+import com.booknest.android.core.ui.components.InternetArchiveConnectDialog
 import com.booknest.android.core.ui.components.PrimaryArrowButton
 import com.booknest.android.core.ui.theme.CharcoalDark
 import com.booknest.android.core.ui.theme.CoralAccent
+import com.booknest.android.core.ui.theme.CoralSoft
 import com.booknest.android.core.ui.theme.InkPrimary
 import com.booknest.android.core.ui.theme.InkSecondary
 import com.booknest.android.core.ui.theme.InputFill
@@ -72,6 +81,7 @@ import com.booknest.android.data.model.Book
 import com.booknest.android.data.model.BookAccess
 import com.booknest.android.data.model.BookKind
 import com.booknest.android.data.model.ReaderMode
+import com.booknest.android.data.repository.BorrowDuration
 import com.booknest.android.feature.profile.formatReadingTime
 
 @Composable
@@ -83,15 +93,32 @@ fun BookDetailScreen(
     viewModel: BookDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val book = state.book
     val context = LocalContext.current
+    var showIaConnectDialog by remember { mutableStateOf(false) }
+    var showBorrowDialog by remember { mutableStateOf(false) }
+    var showRemoveConfirmDialog by remember { mutableStateOf(false) }
+    var pendingBorrowDuration by remember { mutableStateOf<BorrowDuration?>(null) }
 
-    fun openExternalUrl(url: String) {
-        runCatching {
-            CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+    LaunchedEffect(Unit) {
+        viewModel.refreshIaSession()
+    }
+
+    LaunchedEffect(state.statusNotice) {
+        state.statusNotice?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.consumeStatusNotice()
         }
     }
 
-    val book = state.book
+    fun triggerBorrowFlow() {
+        if (book == null) return
+        if (state.activeLoan != null) {
+            onOpenReader(book.id, ReaderMode.LENDING)
+        } else {
+            showBorrowDialog = true
+        }
+    }
 
     Scaffold(
         containerColor = SurfaceWhite,
@@ -108,25 +135,30 @@ fun BookDetailScreen(
                             .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         val ctaLabel = when {
-                            book.kind == BookKind.TEXTBOOK -> "Open Textbook"
-                            book.access == BookAccess.BORROWABLE && book.gutId.isNullOrBlank() -> "Borrow Free"
+                            state.isBorrowActionRunning -> "Borrowing…"
+                            state.activeLoan != null -> "Continue Borrowed Book · ${state.activeLoan!!.remainingLabel()}"
                             state.progressPct > 0.01f -> "Continue Reading · ${(state.progressPct * 100).toInt()}%"
+                            book.kind == BookKind.TEXTBOOK -> "Read Textbook"
+                            book.access == BookAccess.BORROWABLE && book.gutId.isNullOrBlank() -> "Borrow & Read (1 Day)"
                             else -> "Start Reading"
                         }
                         PrimaryArrowButton(
                             text = ctaLabel,
+                            enabled = !state.isBorrowActionRunning,
                             onClick = {
-                                when {
-                                    book.kind == BookKind.TEXTBOOK && !book.webUrl.isNullOrBlank() ->
-                                        openExternalUrl(book.webUrl)
-                                    book.access == BookAccess.BORROWABLE && book.gutId.isNullOrBlank() ->
-                                        state.borrowUrl?.let(::openExternalUrl)
-                                    state.sources.gutenberg ->
-                                        onOpenReader(book.id, ReaderMode.TEXT)
-                                    state.sources.archive && !book.scanId.isNullOrBlank() ->
-                                        onOpenReader(book.id, ReaderMode.SCAN)
-                                    else ->
-                                        onOpenReader(book.id, ReaderMode.TEXT)
+                                val isBorrowOnly = book.access == BookAccess.BORROWABLE && book.gutId.isNullOrBlank()
+                                if (isBorrowOnly && state.activeLoan == null) {
+                                    triggerBorrowFlow()
+                                } else {
+                                    val targetMode = when {
+                                        book.kind == BookKind.TEXTBOOK -> ReaderMode.PDF
+                                        isBorrowOnly -> ReaderMode.LENDING
+                                        state.progressPct > 0.01f && state.savedMode != null -> state.savedMode!!
+                                        state.sources.gutenberg -> ReaderMode.TEXT
+                                        state.sources.archive && !book.scanId.isNullOrBlank() -> ReaderMode.SCAN
+                                        else -> ReaderMode.TEXT
+                                    }
+                                    onOpenReader(book.id, targetMode)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -161,7 +193,7 @@ fun BookDetailScreen(
                     .padding(bottom = innerPadding.calculateBottomPadding())
                     .verticalScroll(rememberScrollState())
             ) {
-                // Dark charcoal rounded hero header matching our Book Detail mockup
+                // Dark charcoal rounded hero header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,12 +215,23 @@ fun BookDetailScreen(
                                 tint = SurfaceWhite
                             )
                         }
-                        IconButton(onClick = viewModel::toggleShelf) {
-                            Icon(
-                                imageVector = if (state.onShelf) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = if (state.onShelf) "Remove from shelf" else "Save to shelf",
-                                tint = if (state.onShelf) CoralAccent else SurfaceWhite
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (state.isInLibrary || state.activeLoan != null) {
+                                IconButton(onClick = { showRemoveConfirmDialog = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remove from reading list",
+                                        tint = SurfaceWhite.copy(alpha = 0.88f)
+                                    )
+                                }
+                            }
+                            IconButton(onClick = viewModel::toggleShelf) {
+                                Icon(
+                                    imageVector = if (state.onShelf) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    contentDescription = if (state.onShelf) "Remove from shelf" else "Save to shelf",
+                                    tint = if (state.onShelf) CoralAccent else SurfaceWhite
+                                )
+                            }
                         }
                     }
 
@@ -256,7 +299,7 @@ fun BookDetailScreen(
                     )
                 }
 
-                // "Ways to Read" coral & charcoal tactile action cards
+                // "Ways to Read" coral & charcoal tactile action cards — 100% in-app
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -264,28 +307,35 @@ fun BookDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (book.kind == BookKind.TEXTBOOK) {
-                        book.webUrl?.let { url ->
+                        WayToReadCard(
+                            title = "Read\nTextbook",
+                            subtitle = "In-App PDF Reader",
+                            icon = Icons.Rounded.PictureAsPdf,
+                            background = CoralAccent,
+                            onClick = { onOpenReader(book.id, ReaderMode.PDF) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (book.access == BookAccess.BORROWABLE) {
+                        if (state.sources.gutenberg && !book.gutId.isNullOrBlank()) {
                             WayToReadCard(
-                                title = "Read\nOnline",
-                                subtitle = "OpenStax Web",
-                                icon = Icons.Rounded.OpenInBrowser,
+                                title = "Read\nClean Text",
+                                subtitle = "Gutenberg",
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
                                 background = CoralAccent,
-                                onClick = { openExternalUrl(url) },
+                                onClick = { onOpenReader(book.id, ReaderMode.TEXT) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        book.pdfUrl?.let { pdf ->
-                            WayToReadCard(
-                                title = "Download\nPDF",
-                                subtitle = "Full textbook",
-                                icon = Icons.Rounded.PictureAsPdf,
-                                background = CharcoalDark,
-                                onClick = { openExternalUrl(pdf) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        WayToReadCard(
+                            title = if (state.activeLoan != null) "Read\nBorrowed" else "Borrow &\nRead",
+                            subtitle = state.activeLoan?.remainingLabel() ?: "Default 1 Day",
+                            icon = Icons.Rounded.AutoStories,
+                            background = CoralAccent,
+                            onClick = ::triggerBorrowFlow,
+                            modifier = Modifier.weight(1f)
+                        )
                     } else {
-                        if (state.sources.gutenberg && book.access == BookAccess.PUBLIC) {
+                        if (state.sources.gutenberg) {
                             WayToReadCard(
                                 title = "Read\nClean Text",
                                 subtitle = "Gutenberg",
@@ -305,7 +355,7 @@ fun BookDetailScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (state.sources.librivox && book.access == BookAccess.PUBLIC) {
+                        if (state.sources.librivox) {
                             WayToReadCard(
                                 title = "Listen\nAudiobook",
                                 subtitle = book.audioRuntime ?: "LibriVox",
@@ -315,50 +365,76 @@ fun BookDetailScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (state.sources.lending && book.access == BookAccess.BORROWABLE) {
-                            state.borrowUrl?.let { url ->
-                                WayToReadCard(
-                                    title = "Borrow\nFree",
-                                    subtitle = "Archive.org",
-                                    icon = Icons.Rounded.OpenInBrowser,
-                                    background = CharcoalDark,
-                                    onClick = { openExternalUrl(url) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
                     }
                 }
 
-                // Optional EPUB download pill
-                state.epubUrl?.let { epub ->
+                // Internet Archive Lending Account & Active Loan status strip
+                if (book.access == BookAccess.BORROWABLE) {
                     Spacer(Modifier.height(12.dp))
+                    val loan = state.activeLoan
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = InputFill,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (loan != null || state.iaSession.isConnected) Color(0xFFE6F4EA) else CoralSoft,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { openExternalUrl(epub) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Download,
+                                imageVector = if (loan != null || state.iaSession.isConnected) Icons.Rounded.CheckCircle else Icons.Rounded.AccountBalance,
                                 contentDescription = null,
-                                tint = InkPrimary,
+                                tint = if (loan != null || state.iaSession.isConnected) Color(0xFF1E7E34) else CoralAccent,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Download Free EPUB (Project Gutenberg)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = InkPrimary
+                                text = when {
+                                    loan != null -> "Borrowed for ${loan.durationLabel} · ${loan.remainingLabel()} (auto-returns)"
+                                    state.iaSession.isConnected -> "Internet Archive connected (${state.iaSession.accountLabel ?: "Member"}) — tap Borrow to choose duration"
+                                    else -> "Connect your free Internet Archive account to borrow & read in-app"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkPrimary,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (loan != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = CharcoalDark,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = viewModel::returnActiveLoan)
+                                ) {
+                                    Text(
+                                        text = "Return",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = SurfaceWhite,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else if (!state.iaSession.isConnected) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = CoralAccent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showIaConnectDialog = true }
+                                ) {
+                                    Text(
+                                        text = "Connect",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = SurfaceWhite,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -374,14 +450,14 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = state.description
-                            ?: "Free to read from public library archives. Open in BookNest's distraction-free reader with themes, highlights, and instant dictionary lookup.",
+                            ?: "Free to read from public library archives. Open directly inside BookNest's distraction-free reader with themes, highlights, bookmarks, and instant dictionary lookup.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkSecondary
                     )
                 }
 
                 // Reading Activity summary if user started this book
-                if (state.progressPct > 0f || state.highlightsCount > 0 || state.bookmarksCount > 0) {
+                if (state.isInLibrary || state.progressPct > 0f || state.highlightsCount > 0 || state.bookmarksCount > 0) {
                     Spacer(Modifier.height(18.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -390,16 +466,49 @@ fun BookDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ActivityMiniStat("${(state.progressPct * 100).toInt()}%", "Progress")
-                            ActivityMiniStat(formatReadingTime(state.totalReadSeconds), "Time read")
-                            ActivityMiniStat("${state.highlightsCount}", "Highlights")
-                            ActivityMiniStat("${state.bookmarksCount}", "Bookmarks")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                ActivityMiniStat("${(state.progressPct * 100).toInt()}%", "Progress")
+                                ActivityMiniStat(formatReadingTime(state.totalReadSeconds), "Time read")
+                                ActivityMiniStat("${state.highlightsCount}", "Highlights")
+                                ActivityMiniStat("${state.bookmarksCount}", "Bookmarks")
+                            }
+                            if (state.isInLibrary || state.activeLoan != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showRemoveConfirmDialog = true }
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = CoralAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (state.activeLoan != null) {
+                                            "Remove from Reading & Return Book"
+                                        } else {
+                                            "Remove from Reading List"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = CoralAccent
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -431,6 +540,92 @@ fun BookDetailScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showBorrowDialog && book != null) {
+        BorrowDurationDialog(
+            bookTitle = book.title,
+            isIaConnected = state.iaSession.isConnected,
+            initialDuration = BorrowDuration.ONE_DAY,
+            onDismiss = { showBorrowDialog = false },
+            onConfirmBorrow = { duration ->
+                showBorrowDialog = false
+                if (state.iaSession.isConnected) {
+                    viewModel.borrowAndProceed(duration) {
+                        onOpenReader(book.id, ReaderMode.LENDING)
+                    }
+                } else {
+                    pendingBorrowDuration = duration
+                    showIaConnectDialog = true
+                }
+            },
+            onPreviewOnly = {
+                showBorrowDialog = false
+                onOpenReader(book.id, ReaderMode.LENDING)
+            }
+        )
+    }
+
+    if (showIaConnectDialog) {
+        InternetArchiveConnectDialog(
+            onDismiss = {
+                showIaConnectDialog = false
+                pendingBorrowDuration = null
+                viewModel.refreshIaSession()
+            },
+            onConnected = { session ->
+                showIaConnectDialog = false
+                viewModel.refreshIaSession()
+                val chosen = pendingBorrowDuration
+                pendingBorrowDuration = null
+                if (chosen != null && book != null) {
+                    viewModel.borrowAndProceed(chosen) {
+                        onOpenReader(book.id, ReaderMode.LENDING)
+                    }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Connected as ${session.accountLabel ?: "Internet Archive Member"}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onSignInWithEmail = viewModel::signInIa
+        )
+    }
+
+    if (showRemoveConfirmDialog && book != null) {
+        AlertDialog(
+            onDismissRequest = { showRemoveConfirmDialog = false },
+            containerColor = SurfaceWhite,
+            title = { Text("Remove from Reading?", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Text(
+                    text = if (state.activeLoan != null) {
+                        "Remove \"${book.title}\" from your reading list and return your active Internet Archive loan?"
+                    } else {
+                        "Remove \"${book.title}\" from your reading list and My Library?"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemoveConfirmDialog = false
+                        viewModel.removeFromReadingAndLibrary()
+                    }
+                ) {
+                    Text("Remove", color = CoralAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveConfirmDialog = false }) {
+                    Text("Cancel", color = InkSecondary)
+                }
+            }
+        )
     }
 }
 

@@ -65,6 +65,7 @@ import com.booknest.android.data.local.PreferencesRepository
 import com.booknest.android.data.model.ReaderMode
 import com.booknest.android.data.model.SearchFilterMode
 import com.booknest.android.data.repository.AuthRepository
+import com.booknest.android.data.repository.InternetArchiveSessionManager
 import com.booknest.android.feature.auth.AuthScreen
 import com.booknest.android.feature.detail.BookDetailScreen
 import com.booknest.android.feature.home.HomeScreen
@@ -76,6 +77,7 @@ import com.booknest.android.feature.profile.ProfileSourcesScreen
 import com.booknest.android.feature.reader.BookReaderScreen
 import com.booknest.android.feature.search.SearchDiscoverScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -94,8 +96,19 @@ sealed interface AppStartDestination {
 class AppRootViewModel @Inject constructor(
     private val prefs: PreferencesRepository,
     private val authRepository: AuthRepository,
+    private val iaSessionManager: InternetArchiveSessionManager,
     val audiobookController: AudiobookController
 ) : ViewModel() {
+
+    init {
+        // Automatically return any borrowed books whose loan period has ended
+        viewModelScope.launch {
+            while (true) {
+                runCatching { iaSessionManager.processExpiredLoans() }
+                delay(60_000L)
+            }
+        }
+    }
 
     val startDestination: StateFlow<AppStartDestination> = combine(
         prefs.onboardingCompleted,
@@ -315,7 +328,7 @@ private fun MainTabbedShell(
                         searchPresetNonce++
                         selectedTab = MainTab.SEARCH
                     },
-                    onOpenReader = { id -> onOpenReader(id, ReaderMode.TEXT) },
+                    onOpenReader = onOpenReader,
                     contentBottomPadding = extraBottomPad
                 )
 

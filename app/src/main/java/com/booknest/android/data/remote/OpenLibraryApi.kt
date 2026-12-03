@@ -3,9 +3,9 @@ package com.booknest.android.data.remote
 import com.booknest.android.data.model.Book
 import com.booknest.android.data.model.BookAccess
 import com.booknest.android.data.model.BookKind
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.SearchEra
 import com.booknest.android.data.model.SearchFilterMode
-import com.booknest.android.data.model.SearchSort
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -42,7 +42,7 @@ interface OpenLibraryApi {
             subject: String = "",
             mode: SearchFilterMode = SearchFilterMode.ALL,
             era: SearchEra = SearchEra.ANY,
-            englishOnly: Boolean = true
+            language: BookLanguage = BookLanguage.ENGLISH
         ): String {
             val parts = mutableListOf<String>()
             val q = query.trim()
@@ -64,11 +64,81 @@ interface OpenLibraryApi {
 
             era.queryFragment?.let { parts += it }
 
-            if (englishOnly) {
-                parts += "language:eng"
+            if (language != BookLanguage.ANY) {
+                parts += "language:${language.code}"
             }
 
             return if (parts.isEmpty()) "ebook_access:public" else parts.joinToString(" AND ")
+        }
+
+        fun buildSearchQuery(
+            query: String = "",
+            subject: String = "",
+            mode: SearchFilterMode = SearchFilterMode.ALL,
+            era: SearchEra = SearchEra.ANY,
+            englishOnly: Boolean
+        ): String = buildSearchQuery(
+            query = query,
+            subject = subject,
+            mode = mode,
+            era = era,
+            language = if (englishOnly) BookLanguage.ENGLISH else BookLanguage.ANY
+        )
+
+        private val TITLE_STOPWORDS = setOf(
+            "the", "and", "for", "with", "from", "that", "this", "into", "your",
+            "about", "book", "edition", "volume", "vol"
+        )
+
+        private val NON_ENGLISH_ID_HINTS = listOf(
+            "leyes", "gesetz", "poder", "guia", "edicion", "espanol", "francais",
+            "deutsch", "italiano", "portugues", "russian", "turkish"
+        )
+
+        fun extractTitleTokens(title: String): List<String> =
+            title.lowercase()
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .split(Regex("\\s+"))
+                .filter { tok ->
+                    tok.isNotBlank() &&
+                        (tok.length >= 3 || tok.all { it.isDigit() }) &&
+                        tok !in TITLE_STOPWORDS
+                }
+                .distinct()
+
+        fun scoreArchiveScanId(title: String, iaId: String): Int {
+            val lower = iaId.lowercase().trim()
+            if (lower.isBlank()) return Int.MIN_VALUE
+            var score = 0
+            val tokens = extractTitleTokens(title)
+            val compactTitle = tokens.joinToString("")
+            if (compactTitle.length >= 6) {
+                val prefix = compactTitle.take(11)
+                if (lower.contains(prefix)) score += 50
+            }
+            val matchedTokens = tokens.count { lower.contains(it) }
+            score += matchedTokens * 15
+            if (tokens.isNotEmpty() && matchedTokens == 0) score -= 20
+
+            if (lower.startsWith("bwb_") || lower.startsWith("unset") || lower.startsWith("inlibrary")) {
+                score -= 30
+            } else if (lower.startsWith("isbn_")) {
+                score -= 5
+            }
+
+            val lowerTitle = title.lowercase()
+            if (NON_ENGLISH_ID_HINTS.any { hint -> lower.contains(hint) && !lowerTitle.contains(hint) }) {
+                score -= 70
+            }
+            return score
+        }
+
+        fun selectBestArchiveScanId(title: String, iaIds: List<String>): String? {
+            val candidates = iaIds
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.endsWith("gut", ignoreCase = true) }
+            if (candidates.isEmpty()) return null
+            return candidates.maxByOrNull { scoreArchiveScanId(title, it) }
         }
     }
 }
@@ -96,7 +166,7 @@ data class OpenLibraryDocDto(
         if (workId.isEmpty() || title.isBlank()) return null
 
         val gutId = internetArchiveIds.firstOrNull { it.endsWith("gut", ignoreCase = true) }
-        val scanId = internetArchiveIds.firstOrNull { !it.endsWith("gut", ignoreCase = true) }
+        val scanId = OpenLibraryApi.selectBestArchiveScanId(title, internetArchiveIds)
         val access = if (ebookAccess.equals("borrowable", ignoreCase = true) ||
             ebookAccess.equals("printdisabled", ignoreCase = true)
         ) {

@@ -65,6 +65,7 @@ import com.booknest.android.core.ui.theme.InkPrimary
 import com.booknest.android.core.ui.theme.InkSecondary
 import com.booknest.android.core.ui.theme.InputFill
 import com.booknest.android.core.ui.theme.SurfaceWhite
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.SearchEra
 import com.booknest.android.data.model.SearchFilterMode
 import com.booknest.android.data.model.SearchSort
@@ -325,7 +326,7 @@ fun SearchDiscoverScreen(
             }
         }
 
-        // Results count + mode description
+        // Results count + tappable language/era indicator
         item(span = { GridItemSpan(2) }) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -338,11 +339,19 @@ fun SearchDiscoverScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = InkSecondary
                 )
-                if (state.selectedEra != SearchEra.ANY || !state.englishOnly) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SurfaceWhite,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showFilterSheet = true }
+                ) {
+                    val eraPrefix = if (state.selectedEra != SearchEra.ANY) "${state.selectedEra.label} · " else ""
                     Text(
-                        text = "${state.selectedEra.label} · ${if (state.englishOnly) "EN" else "All langs"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CoralAccent
+                        text = "$eraPrefix${state.selectedLanguage.label}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = CoralAccent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -446,10 +455,10 @@ fun SearchDiscoverScreen(
         AdvancedFilterBottomSheet(
             era = state.selectedEra,
             sort = state.selectedSort,
-            englishOnly = state.englishOnly,
+            language = state.selectedLanguage,
             onDismiss = { showFilterSheet = false },
-            onApply = { era, sort, eng ->
-                viewModel.updateAdvancedFilters(era, sort, eng)
+            onApply = { era, sort, lang ->
+                viewModel.updateAdvancedFilters(era, sort, lang)
                 showFilterSheet = false
             }
         )
@@ -461,13 +470,13 @@ fun SearchDiscoverScreen(
 private fun AdvancedFilterBottomSheet(
     era: SearchEra,
     sort: SearchSort,
-    englishOnly: Boolean,
+    language: BookLanguage,
     onDismiss: () -> Unit,
-    onApply: (SearchEra, SearchSort, Boolean) -> Unit
+    onApply: (SearchEra, SearchSort, BookLanguage) -> Unit
 ) {
     var chosenEra by remember { mutableStateOf(era) }
     var chosenSort by remember { mutableStateOf(sort) }
-    var chosenEnglish by remember { mutableStateOf(englishOnly) }
+    var chosenLanguage by remember { mutableStateOf(language) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -503,16 +512,18 @@ private fun AdvancedFilterBottomSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Language", style = MaterialTheme.typography.labelLarge, color = InkSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterOptionPill("English", chosenEnglish) { chosenEnglish = true }
-                    FilterOptionPill("Any language", !chosenEnglish) { chosenEnglish = false }
+                Text("Book Language", style = MaterialTheme.typography.labelLarge, color = InkSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BookLanguage.entries.forEach { item ->
+                        val active = chosenLanguage == item
+                        FilterOptionPill(item.label, active) { chosenLanguage = item }
+                    }
                 }
             }
 
             BookNestSolidButton(
                 text = "Apply Filters",
-                onClick = { onApply(chosenEra, chosenSort, chosenEnglish) },
+                onClick = { onApply(chosenEra, chosenSort, chosenLanguage) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp, bottom = 24.dp)

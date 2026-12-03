@@ -97,8 +97,6 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
 
-    implementation(libs.androidx.browser)
-
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

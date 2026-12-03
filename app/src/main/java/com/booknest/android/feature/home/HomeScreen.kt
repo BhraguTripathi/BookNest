@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import com.booknest.android.core.ui.theme.InkMuted
 import com.booknest.android.core.ui.theme.InkPrimary
 import com.booknest.android.core.ui.theme.InkSecondary
 import com.booknest.android.core.ui.theme.SurfaceWhite
+import com.booknest.android.data.model.ReaderMode
 import com.booknest.android.data.model.SearchFilterMode
 
 @Composable
@@ -62,12 +64,13 @@ fun HomeScreen(
     onSearchBarClick: () -> Unit,
     onAuthorClick: (String) -> Unit,
     onExploreFilterClick: (mode: SearchFilterMode, subject: String) -> Unit,
-    onOpenReader: (String) -> Unit,
+    onOpenReader: (String, ReaderMode) -> Unit,
     contentBottomPadding: androidx.compose.ui.unit.Dp = 16.dp,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showRemoveActiveDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -181,73 +184,104 @@ fun HomeScreen(
         // 3. Dark Charcoal Featured Hero Banner ("Read Smarter, Dream Bigger" or Active Book)
         item {
             val active = state.activeReading
+            val activeLoan = state.activeReadingLoan
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .height(142.dp)
+                    .height(148.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .clickable {
-                        if (active != null) onOpenReader(active.book.id)
+                        if (active != null) onOpenReader(active.book.id, active.mode)
                         else onBookClick(state.bookOfTheDay.id)
                     },
                 shape = RoundedCornerShape(20.dp),
                 color = CharcoalDark
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.25f),
-                        verticalArrangement = Arrangement.SpaceBetween
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (active != null) {
-                                "Continue Reading\n${active.book.title}"
-                            } else {
-                                "Read Smarter, Dream\nBigger"
-                            },
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 18.sp,
-                                lineHeight = 23.sp
-                            ),
-                            color = SurfaceWhite,
-                            maxLines = 2
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceWhite,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable {
-                                    if (active != null) onOpenReader(active.book.id)
-                                    else onBookClick(state.bookOfTheDay.id)
-                                }
+                        Column(
+                            modifier = Modifier.weight(1.25f),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = if (active != null) {
-                                    "Resume · ${(active.progressPct * 100).toInt()}%"
+                                    "Continue Reading\n${active.book.title}"
                                 } else {
-                                    "Get started"
+                                    "Read Smarter, Dream\nBigger"
                                 },
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = CharcoalDark,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 18.sp,
+                                    lineHeight = 23.sp
+                                ),
+                                color = SurfaceWhite,
+                                maxLines = 2
                             )
+                            if (activeLoan != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Borrowed · ${activeLoan.remainingLabel()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CoralAccent
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = SurfaceWhite,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable {
+                                        if (active != null) onOpenReader(active.book.id, active.mode)
+                                        else onBookClick(state.bookOfTheDay.id)
+                                    }
+                            ) {
+                                Text(
+                                    text = if (active != null) {
+                                        "Resume · ${(active.progressPct * 100).toInt()}%"
+                                    } else {
+                                        "Get started"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = CharcoalDark,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.BottomEnd
+                        ) {
+                            PromoReaderBannerArt(modifier = Modifier.fillMaxSize())
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        PromoReaderBannerArt(modifier = Modifier.fillMaxSize())
+                    if (active != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceWhite.copy(alpha = 0.14f))
+                                .clickable { showRemoveActiveDialog = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove currently reading book",
+                                tint = SurfaceWhite.copy(alpha = 0.88f),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -376,6 +410,41 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(onClick = { showNotificationsDialog = false }) {
                     Text("Close", color = InkSecondary)
+                }
+            }
+        )
+    }
+
+    val activeBook = state.activeReading
+    if (showRemoveActiveDialog && activeBook != null) {
+        AlertDialog(
+            onDismissRequest = { showRemoveActiveDialog = false },
+            containerColor = SurfaceWhite,
+            title = { Text("Remove from Reading?", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Text(
+                    text = if (state.activeReadingLoan != null) {
+                        "Remove \"${activeBook.book.title}\" from Continue Reading and return your active borrowed loan?"
+                    } else {
+                        "Remove \"${activeBook.book.title}\" from your currently reading list?"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemoveActiveDialog = false
+                        viewModel.removeActiveReading(activeBook.book.id)
+                    }
+                ) {
+                    Text("Remove", color = CoralAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveActiveDialog = false }) {
+                    Text("Cancel", color = InkSecondary)
                 }
             }
         )

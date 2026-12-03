@@ -11,8 +11,10 @@ import com.booknest.android.data.model.LibraryBookItem
 import com.booknest.android.data.model.ReadingStatus
 import com.booknest.android.data.model.SourceToggles
 import com.booknest.android.data.model.UserProfile
+import com.booknest.android.data.repository.ActiveLoan
 import com.booknest.android.data.repository.AuthRepository
 import com.booknest.android.data.repository.BookCatalogRepository
+import com.booknest.android.data.repository.InternetArchiveSessionManager
 import com.booknest.android.data.repository.LibraryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,7 @@ data class HomeUiState(
     val userName: String = "Reader",
     val greeting: String = "Good morning",
     val activeReading: LibraryBookItem? = null,
+    val activeReadingLoan: ActiveLoan? = null,
     val bookOfTheDay: Book = CuratedCatalog.bookOfTheDay(),
     val booksForYou: List<Book> = CuratedCatalog.classics.take(10),
     val topAuthors: List<AuthorSpotlight> = CuratedCatalog.topAuthors,
@@ -47,7 +50,8 @@ data class HomeUiState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val catalogRepository: BookCatalogRepository,
-    libraryRepository: LibraryRepository,
+    private val libraryRepository: LibraryRepository,
+    private val iaSessionManager: InternetArchiveSessionManager,
     authRepository: AuthRepository,
     prefs: PreferencesRepository
 ) : ViewModel() {
@@ -76,9 +80,11 @@ class HomeViewModel @Inject constructor(
         authRepository.activeProfile,
         libraryRepository.observeLibraryItems(),
         prefs.sourceToggles,
-        extraShelvesFlow
-    ) { profile: UserProfile?, library: List<LibraryBookItem>, sources: SourceToggles, shelves: List<HomeShelfRow> ->
+        extraShelvesFlow,
+        iaSessionManager.activeLoans
+    ) { profile: UserProfile?, library: List<LibraryBookItem>, sources: SourceToggles, shelves: List<HomeShelfRow>, loans: Map<String, ActiveLoan> ->
         val active = library.firstOrNull { it.status == ReadingStatus.READING }
+        val activeLoan = active?.let { loans[it.book.id] }?.takeUnless { it.isExpired() }
         val progressMap = library.associate { it.book.id to it.progressPct }
         val savedIds = library.filter { it.onShelf }.map { it.book.id }.toSet()
 
@@ -86,6 +92,7 @@ class HomeViewModel @Inject constructor(
             userName = profile?.name?.split(" ")?.firstOrNull()?.ifBlank { "Reader" } ?: "Reader",
             greeting = timeOfDayGreeting(),
             activeReading = active,
+            activeReadingLoan = activeLoan,
             bookOfTheDay = CuratedCatalog.bookOfTheDay(),
             booksForYou = CuratedCatalog.classics.take(12),
             topAuthors = CuratedCatalog.topAuthors,
@@ -103,6 +110,7 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            runCatching { iaSessionManager.processExpiredLoans() }
             catalogRepository.ensureCuratedSeeded()
             // Quietly enrich shelves with fresh Open Library hits if online
             runCatching {
@@ -115,6 +123,16 @@ class HomeViewModel @Inject constructor(
                     HomeShelfRow("Philosophy & History", "philosophy", philosophy.ifEmpty { CuratedCatalog.classics.take(6) })
                 )
             }
+        }
+    }
+
+    fun removeActiveReading(bookId: String) {
+        viewModelScope.launch {
+            val loan = iaSessionManager.getActiveLoan(bookId)
+            if (loan != null) {
+                runCatching { iaSessionManager.returnBook(identifier = loan.itemId, bookId = bookId) }
+            }
+            libraryRepository.removeFromLibrary(bookId)
         }
     }
 

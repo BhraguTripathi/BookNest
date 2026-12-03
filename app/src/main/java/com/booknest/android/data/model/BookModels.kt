@@ -8,11 +8,85 @@ enum class BookAccess { PUBLIC, BORROWABLE }
 
 enum class ReadingStatus { SAVED, READING, FINISHED, BORROWED }
 
-enum class ReaderMode { TEXT, SCAN }
+enum class ReaderMode { TEXT, SCAN, PDF, LENDING }
 
 enum class ReaderFontFace(val label: String) {
     SERIF("Literata"),
     SANS("Jakarta Sans")
+}
+
+enum class BookLanguage(
+    val code: String,
+    val label: String,
+    val shortBadge: String,
+    val olKey: String?,
+    val iaQueryClause: String?,
+    val metadataTokens: Set<String>
+) {
+    ENGLISH(
+        code = "eng",
+        label = "English",
+        shortBadge = "EN",
+        olKey = "/languages/eng",
+        iaQueryClause = "language:(English OR eng)",
+        metadataTokens = setOf("eng", "en", "english")
+    ),
+    SPANISH(
+        code = "spa",
+        label = "Español",
+        shortBadge = "ES",
+        olKey = "/languages/spa",
+        iaQueryClause = "language:(Spanish OR spa)",
+        metadataTokens = setOf("spa", "es", "spanish", "español", "espanol", "castilian")
+    ),
+    FRENCH(
+        code = "fre",
+        label = "Français",
+        shortBadge = "FR",
+        olKey = "/languages/fre",
+        iaQueryClause = "language:(French OR fre OR fra)",
+        metadataTokens = setOf("fre", "fra", "fr", "french", "français", "francais")
+    ),
+    GERMAN(
+        code = "ger",
+        label = "Deutsch",
+        shortBadge = "DE",
+        olKey = "/languages/ger",
+        iaQueryClause = "language:(German OR ger OR deu)",
+        metadataTokens = setOf("ger", "deu", "de", "german", "deutsch")
+    ),
+    HINDI(
+        code = "hin",
+        label = "हिन्दी",
+        shortBadge = "HI",
+        olKey = "/languages/hin",
+        iaQueryClause = "language:(Hindi OR hin)",
+        metadataTokens = setOf("hin", "hi", "hindi", "हिन्दी")
+    ),
+    ITALIAN(
+        code = "ita",
+        label = "Italiano",
+        shortBadge = "IT",
+        olKey = "/languages/ita",
+        iaQueryClause = "language:(Italian OR ita)",
+        metadataTokens = setOf("ita", "it", "italian", "italiano")
+    ),
+    PORTUGUESE(
+        code = "por",
+        label = "Português",
+        shortBadge = "PT",
+        olKey = "/languages/por",
+        iaQueryClause = "language:(Portuguese OR por)",
+        metadataTokens = setOf("por", "pt", "portuguese", "português", "portugues")
+    ),
+    ANY(
+        code = "any",
+        label = "Any Language",
+        shortBadge = "All",
+        olKey = null,
+        iaQueryClause = null,
+        metadataTokens = emptySet()
+    )
 }
 
 enum class BookSourceType(
@@ -41,7 +115,7 @@ enum class BookSourceType(
         letter = "G",
         accentHex = 0xFF7A2A2A,
         description = "Proofread text for 70,000+ public-domain books rendered natively in BookNest.",
-        tags = listOf("Clean text", "EPUB"),
+        tags = listOf("Clean text", "In-app reader"),
         url = "https://www.gutenberg.org"
     ),
     INTERNET_ARCHIVE(
@@ -50,7 +124,7 @@ enum class BookSourceType(
         letter = "A",
         accentHex = 0xFF30343C,
         description = "Original printed edition page scans via IIIF with historical typefaces and art.",
-        tags = listOf("Original pages"),
+        tags = listOf("Original pages", "In-app reader"),
         url = "https://archive.org"
     ),
     OPEN_LIBRARY_LENDING(
@@ -58,8 +132,8 @@ enum class BookSourceType(
         title = "Open Library Lending",
         letter = "B",
         accentHex = 0xFF8A5A2B,
-        description = "Free lending library of ~2.9 million modern books using a free archive.org account.",
-        tags = listOf("Borrow free", "Modern books"),
+        description = "Free lending library of ~2.9 million modern books — borrow and read right inside BookNest.",
+        tags = listOf("Borrow free", "In-app reader"),
         url = "https://openlibrary.org/borrow"
     ),
     OPENSTAX(
@@ -67,8 +141,8 @@ enum class BookSourceType(
         title = "OpenStax",
         letter = "X",
         accentHex = 0xFF24508A,
-        description = "Peer-reviewed university textbooks from Rice University, free online or as PDF.",
-        tags = listOf("Textbooks", "PDF"),
+        description = "Peer-reviewed university textbooks from Rice University, rendered natively in BookNest.",
+        tags = listOf("Textbooks", "In-app PDF"),
         url = "https://openstax.org"
     ),
     LIBRIVOX(
@@ -77,7 +151,7 @@ enum class BookSourceType(
         letter = "L",
         accentHex = 0xFFF26B4E,
         description = "Free public-domain audiobooks read aloud by volunteers worldwide.",
-        tags = listOf("Audiobooks"),
+        tags = listOf("Audiobooks", "In-app player"),
         url = "https://librivox.org"
     )
 }
@@ -112,7 +186,7 @@ data class Book(
     }
 
     fun sourceBadgeLabel(): String = when {
-        kind == BookKind.TEXTBOOK -> "OpenStax PDF"
+        kind == BookKind.TEXTBOOK -> "In-App PDF"
         access == BookAccess.BORROWABLE -> "Borrow Free"
         !gutId.isNullOrBlank() -> "Gutenberg Free"
         !librivoxId.isNullOrBlank() -> "Audiobook"
@@ -140,11 +214,11 @@ data class GenreShelf(
 )
 
 enum class SearchFilterMode(val key: String, val label: String, val description: String) {
-    ALL("all", "All", "Classics to read right now, plus modern books to borrow free."),
+    ALL("all", "All", "Public classics, borrowable modern books, and textbooks — all opening inside BookNest."),
     CLEAN("clean", "Clean Text", "Proofread public-domain books opening natively in BookNest."),
-    TEXTBOOKS("textbooks", "Textbooks", "Peer-reviewed OpenStax university textbooks with PDF downloads."),
+    TEXTBOOKS("textbooks", "Textbooks", "Peer-reviewed OpenStax university textbooks opening natively in BookNest."),
     AUDIOBOOKS("audiobooks", "Audiobooks", "Public-domain classics with free LibriVox audio recordings."),
-    BORROW("borrow", "Borrow Free", "Modern books from the Internet Archive free lending library.")
+    BORROW("borrow", "Borrow Free", "Modern books from the Internet Archive free lending library, read inside BookNest.")
 }
 
 enum class SearchEra(val key: String, val label: String, val queryFragment: String?) {
@@ -255,9 +329,10 @@ data class SourceToggles(
 
 data class ReaderPreferences(
     val fontSizeSp: Int = 18,
-    val tone: com.booknest.android.core.ui.theme.ReaderTone = com.booknest.android.core.ui.theme.ReaderTone.WHITE,
+    val tone: com.booknest.android.core.ui.theme.ReaderTone = com.booknest.android.core.ui.theme.ReaderTone.PAPER,
     val fontFace: ReaderFontFace = ReaderFontFace.SERIF,
-    val scrollMode: Boolean = false
+    val scrollMode: Boolean = false,
+    val language: BookLanguage = BookLanguage.ENGLISH
 )
 
 data class ReadingStats(

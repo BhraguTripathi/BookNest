@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.booknest.android.core.ui.theme.ReaderTone
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.BookSourceType
 import com.booknest.android.data.model.ReaderFontFace
 import com.booknest.android.data.model.ReaderPreferences
@@ -44,6 +45,7 @@ class PreferencesRepository @Inject constructor(
         val READER_TONE = stringPreferencesKey("reader_tone")
         val READER_FONT = stringPreferencesKey("reader_font")
         val READER_SCROLL_MODE = booleanPreferencesKey("reader_scroll_mode")
+        val BOOK_LANGUAGE = stringPreferencesKey("preferred_book_language")
 
         val SRC_GUTENBERG = booleanPreferencesKey("src_gutenberg")
         val SRC_ARCHIVE = booleanPreferencesKey("src_archive")
@@ -56,6 +58,8 @@ class PreferencesRepository @Inject constructor(
         val AUDIO_ITEM_ID = stringPreferencesKey("audio_item_id")
         val AUDIO_TRACK_INDEX = intPreferencesKey("audio_track_index")
         val AUDIO_POSITION_MS = longPreferencesKey("audio_position_ms")
+
+        val ACTIVE_LOANS_JSON = stringPreferencesKey("active_lending_loans_json")
     }
 
     val onboardingCompleted: Flow<Boolean> = context.bookNestDataStore.data.map { prefs ->
@@ -74,16 +78,25 @@ class PreferencesRepository @Inject constructor(
         prefs[Keys.GUEST_NAME] ?: "Reader"
     }
 
+    val preferredLanguage: Flow<BookLanguage> = context.bookNestDataStore.data.map { prefs ->
+        runCatching {
+            BookLanguage.valueOf(prefs[Keys.BOOK_LANGUAGE] ?: BookLanguage.ENGLISH.name)
+        }.getOrDefault(BookLanguage.ENGLISH)
+    }
+
     val readerPreferences: Flow<ReaderPreferences> = context.bookNestDataStore.data.map { prefs ->
         ReaderPreferences(
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 18).coerceIn(14, 28),
             tone = runCatching {
-                ReaderTone.valueOf(prefs[Keys.READER_TONE] ?: ReaderTone.WHITE.name)
-            }.getOrDefault(ReaderTone.WHITE),
+                ReaderTone.valueOf(prefs[Keys.READER_TONE] ?: ReaderTone.PAPER.name)
+            }.getOrDefault(ReaderTone.PAPER),
             fontFace = runCatching {
                 ReaderFontFace.valueOf(prefs[Keys.READER_FONT] ?: ReaderFontFace.SERIF.name)
             }.getOrDefault(ReaderFontFace.SERIF),
-            scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false
+            scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false,
+            language = runCatching {
+                BookLanguage.valueOf(prefs[Keys.BOOK_LANGUAGE] ?: BookLanguage.ENGLISH.name)
+            }.getOrDefault(BookLanguage.ENGLISH)
         )
     }
 
@@ -112,6 +125,14 @@ class PreferencesRepository @Inject constructor(
                 positionMs = prefs[Keys.AUDIO_POSITION_MS] ?: 0L
             )
         } else null
+    }
+
+    val activeLoansJson: Flow<String> = context.bookNestDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_LOANS_JSON] ?: "[]"
+    }
+
+    suspend fun saveActiveLoansJson(jsonStr: String) {
+        context.bookNestDataStore.edit { it[Keys.ACTIVE_LOANS_JSON] = jsonStr }
     }
 
     suspend fun setOnboardingCompleted(done: Boolean) {
@@ -146,23 +167,31 @@ class PreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setPreferredLanguage(language: BookLanguage) {
+        context.bookNestDataStore.edit { it[Keys.BOOK_LANGUAGE] = language.name }
+    }
+
     suspend fun updateReaderPreferences(transform: (ReaderPreferences) -> ReaderPreferences) {
         context.bookNestDataStore.edit { prefs ->
             val current = ReaderPreferences(
                 fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 18).coerceIn(14, 28),
                 tone = runCatching {
-                    ReaderTone.valueOf(prefs[Keys.READER_TONE] ?: ReaderTone.WHITE.name)
-                }.getOrDefault(ReaderTone.WHITE),
+                    ReaderTone.valueOf(prefs[Keys.READER_TONE] ?: ReaderTone.PAPER.name)
+                }.getOrDefault(ReaderTone.PAPER),
                 fontFace = runCatching {
                     ReaderFontFace.valueOf(prefs[Keys.READER_FONT] ?: ReaderFontFace.SERIF.name)
                 }.getOrDefault(ReaderFontFace.SERIF),
-                scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false
+                scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false,
+                language = runCatching {
+                    BookLanguage.valueOf(prefs[Keys.BOOK_LANGUAGE] ?: BookLanguage.ENGLISH.name)
+                }.getOrDefault(BookLanguage.ENGLISH)
             )
             val updated = transform(current)
             prefs[Keys.FONT_SIZE_SP] = updated.fontSizeSp.coerceIn(14, 28)
             prefs[Keys.READER_TONE] = updated.tone.name
             prefs[Keys.READER_FONT] = updated.fontFace.name
             prefs[Keys.READER_SCROLL_MODE] = updated.scrollMode
+            prefs[Keys.BOOK_LANGUAGE] = updated.language.name
         }
     }
 

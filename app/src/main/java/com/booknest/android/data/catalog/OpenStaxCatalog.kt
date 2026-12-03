@@ -17,7 +17,7 @@ object OpenStaxCatalog {
             subject = "Computer Science",
             tone = "#24508A",
             web = "https://openstax.org/books/introduction-python-programming/pages/1-introduction",
-            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Introduction_to_Python_Programming_-_WEB.pdf",
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Introduction_to_Python_Programming-WEB.pdf",
             blurb = "Hands-on foundation in Python programming covering variables, loops, functions, classes, files, and problem solving."
         ),
         textbook(
@@ -27,7 +27,7 @@ object OpenStaxCatalog {
             subject = "Computer Science",
             tone = "#1E3A5F",
             web = "https://openstax.org/books/introduction-computer-science/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Introduction_To_Computer_Science_-_WEB.pdf",
             blurb = "Core principles of algorithms, systems architecture, data structures, networking, and ethical computing."
         ),
         textbook(
@@ -37,7 +37,7 @@ object OpenStaxCatalog {
             subject = "Computer Science",
             tone = "#1D4E5F",
             web = "https://openstax.org/books/principles-data-science/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Principles-of-Data-Science-WEB.pdf",
             blurb = "Statistical thinking, data wrangling, exploratory visualization, and predictive modeling for modern datasets."
         ),
         textbook(
@@ -47,7 +47,7 @@ object OpenStaxCatalog {
             subject = "Maths",
             tone = "#2B4C7E",
             web = "https://openstax.org/books/calculus-volume-1/pages/1-introduction",
-            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Calculus_Volume_1_-_WEB_68M1Z5W.pdf",
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/calculus-volume-1_-_WEB.pdf",
             blurb = "Functions, limits, derivatives, applications of differentiation, and integration for university calculus."
         ),
         textbook(
@@ -57,7 +57,7 @@ object OpenStaxCatalog {
             subject = "Maths",
             tone = "#3B5998",
             web = "https://openstax.org/books/introductory-statistics-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/introductory-statistics-2e_-_WEB.pdf",
             blurb = "Probability, sampling distributions, confidence intervals, hypothesis testing, and linear regression."
         ),
         textbook(
@@ -77,7 +77,7 @@ object OpenStaxCatalog {
             subject = "Science",
             tone = "#1B263B",
             web = "https://openstax.org/books/astronomy-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/astronomy-2e_-_WEB.pdf",
             blurb = "Tour of the solar system, stellar evolution, black holes, galaxies, and modern cosmology."
         ),
         textbook(
@@ -87,7 +87,7 @@ object OpenStaxCatalog {
             subject = "Science",
             tone = "#2D6A4F",
             web = "https://openstax.org/books/biology-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Biology-2e_-_WEB.pdf",
             blurb = "Comprehensive coverage of cellular biology, genetics, evolution, plant and animal physiology, and ecology."
         ),
         textbook(
@@ -97,7 +97,7 @@ object OpenStaxCatalog {
             subject = "Science",
             tone = "#0D6A4E",
             web = "https://openstax.org/books/chemistry-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/chemistry-2e_-_WEB.pdf",
             blurb = "Atomic structure, stoichiometry, chemical bonding, thermochemistry, kinetics, and electrochemistry."
         ),
         textbook(
@@ -107,7 +107,7 @@ object OpenStaxCatalog {
             subject = "Psychology",
             tone = "#7A3E65",
             web = "https://openstax.org/books/psychology-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Psychology2e_WEB.pdf",
             blurb = "Biopsychology, sensation and perception, learning, memory, development, social behavior, and mental health."
         ),
         textbook(
@@ -117,7 +117,7 @@ object OpenStaxCatalog {
             subject = "Philosophy",
             tone = "#5A4634",
             web = "https://openstax.org/books/introduction-philosophy/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/Introduction_to_Philosophy-WEB.pdf",
             blurb = "Global survey of metaphysics, epistemology, logic, ethics, and political philosophy from ancient to modern thinkers."
         ),
         textbook(
@@ -127,7 +127,7 @@ object OpenStaxCatalog {
             subject = "Business",
             tone = "#8A5A2B",
             web = "https://openstax.org/books/principles-economics-3e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/principles-economics-3e_-_WEB.pdf",
             blurb = "Supply and demand, elasticity, market structures, GDP, monetary policy, and international trade."
         ),
         textbook(
@@ -137,7 +137,7 @@ object OpenStaxCatalog {
             subject = "History",
             tone = "#6B3E2E",
             web = "https://openstax.org/books/world-history-volume-1/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/World_History_Volume_1-WEB.pdf",
             blurb = "Human history from early civilizations and classical empires through medieval trade networks to 1500."
         ),
         textbook(
@@ -147,7 +147,7 @@ object OpenStaxCatalog {
             subject = "Health",
             tone = "#962B2B",
             web = "https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction",
-            pdf = null,
+            pdf = "https://assets.openstax.org/oscms-prodcms/media/documents/anatomy-and-physiology-2e_-_WEB.pdf",
             blurb = "Body systems, cellular organization, musculoskeletal, nervous, cardiovascular, and respiratory physiology."
         )
     )

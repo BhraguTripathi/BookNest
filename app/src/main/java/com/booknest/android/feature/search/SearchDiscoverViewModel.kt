@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.booknest.android.data.catalog.CuratedCatalog
 import com.booknest.android.data.local.PreferencesRepository
 import com.booknest.android.data.model.Book
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.GenreShelf
 import com.booknest.android.data.model.SearchEra
 import com.booknest.android.data.model.SearchFilterMode
@@ -29,7 +30,7 @@ data class SearchDiscoverUiState(
     val selectedGenre: GenreShelf? = null,
     val selectedEra: SearchEra = SearchEra.ANY,
     val selectedSort: SearchSort = SearchSort.MOST_READ,
-    val englishOnly: Boolean = true,
+    val selectedLanguage: BookLanguage = BookLanguage.ENGLISH,
     val genres: List<GenreShelf> = CuratedCatalog.genres,
     val books: List<Book> = CuratedCatalog.classics,
     val totalCount: Int = CuratedCatalog.classics.size,
@@ -58,7 +59,17 @@ class SearchDiscoverViewModel @Inject constructor(
                 _uiState.update { it.copy(sources = toggles) }
             }
         }
-        runSearch(resetPage = true, debounceMs = 0L)
+        viewModelScope.launch {
+            var initialized = false
+            prefs.preferredLanguage.collect { lang ->
+                val changed = _uiState.value.selectedLanguage != lang
+                _uiState.update { it.copy(selectedLanguage = lang) }
+                if (!initialized || changed) {
+                    initialized = true
+                    runSearch(resetPage = true, debounceMs = 0L)
+                }
+            }
+        }
     }
 
     fun applyExternalPreset(
@@ -113,9 +124,12 @@ class SearchDiscoverViewModel @Inject constructor(
         runSearch(resetPage = true, debounceMs = 0L)
     }
 
-    fun updateAdvancedFilters(era: SearchEra, sort: SearchSort, englishOnly: Boolean) {
+    fun updateAdvancedFilters(era: SearchEra, sort: SearchSort, language: BookLanguage) {
         _uiState.update {
-            it.copy(selectedEra = era, selectedSort = sort, englishOnly = englishOnly)
+            it.copy(selectedEra = era, selectedSort = sort, selectedLanguage = language)
+        }
+        viewModelScope.launch {
+            prefs.setPreferredLanguage(language)
         }
         runSearch(resetPage = true, debounceMs = 0L)
     }
@@ -148,7 +162,7 @@ class SearchDiscoverViewModel @Inject constructor(
                     mode = st.selectedMode,
                     era = st.selectedEra,
                     sort = st.selectedSort,
-                    englishOnly = st.englishOnly,
+                    language = st.selectedLanguage,
                     includeOpenStax = sources.openstax,
                     includeLending = sources.lending,
                     page = nextPage,

@@ -5,6 +5,8 @@ import com.booknest.android.data.catalog.OpenStaxCatalog
 import com.booknest.android.data.local.BookDao
 import com.booknest.android.data.local.BookEntity
 import com.booknest.android.data.model.Book
+import com.booknest.android.data.model.BookAccess
+import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.SearchEra
 import com.booknest.android.data.model.SearchFilterMode
 import com.booknest.android.data.model.SearchSort
@@ -54,13 +56,32 @@ class BookCatalogRepository @Inject constructor(
                 scanId = existing.scanId ?: book.scanId,
                 librivoxId = existing.librivoxId ?: book.librivoxId,
                 audioRuntime = existing.audioRuntime ?: book.audioRuntime,
-                webUrl = existing.webUrl ?: book.webUrl,
-                pdfUrl = existing.pdfUrl ?: book.pdfUrl
+                webUrl = book.webUrl ?: existing.webUrl,
+                pdfUrl = book.pdfUrl ?: existing.pdfUrl
             )
         } else {
             book
         }
         bookDao.upsert(BookEntity.fromDomain(merged))
+    }
+
+    /**
+     * Explicitly updates resolved language-verified edition identifiers in Room,
+     * replacing any previously cached stale/foreign edition ID.
+     */
+    suspend fun updateEditionIds(
+        bookId: String,
+        scanId: String? = null,
+        gutId: String? = null
+    ) = withContext(Dispatchers.IO) {
+        val existing = bookDao.getById(bookId)?.toDomain() ?: return@withContext
+        val updated = existing.copy(
+            scanId = scanId ?: existing.scanId,
+            gutId = gutId ?: existing.gutId
+        )
+        if (updated != existing) {
+            bookDao.upsert(BookEntity.fromDomain(updated))
+        }
     }
 
     suspend fun fetchWorkDescription(book: Book): String? = withContext(Dispatchers.IO) {
@@ -86,7 +107,7 @@ class BookCatalogRepository @Inject constructor(
         mode: SearchFilterMode = SearchFilterMode.ALL,
         era: SearchEra = SearchEra.ANY,
         sort: SearchSort = SearchSort.MOST_READ,
-        englishOnly: Boolean = true,
+        language: BookLanguage = BookLanguage.ENGLISH,
         includeOpenStax: Boolean = true,
         includeLending: Boolean = true,
         page: Int = 1,
@@ -121,7 +142,7 @@ class BookCatalogRepository @Inject constructor(
             subject = subject,
             mode = effectiveMode,
             era = era,
-            englishOnly = englishOnly
+            language = language
         )
 
         val response = openLibraryApi.searchBooks(
@@ -132,6 +153,7 @@ class BookCatalogRepository @Inject constructor(
         )
 
         val remoteBooks = response.docs.mapNotNull { it.toDomain() }
+            .filter { includeLending || it.access == BookAccess.PUBLIC }
         // Enrich with curated metadata if ID matches
         val enriched = remoteBooks.map { remote ->
             CuratedCatalog.findById(remote.id) ?: remote
@@ -152,12 +174,17 @@ class BookCatalogRepository @Inject constructor(
         )
     }
 
-    suspend fun booksBySubject(subject: String, limit: Int = 14): List<Book> = withContext(Dispatchers.IO) {
+    suspend fun booksBySubject(
+        subject: String,
+        limit: Int = 14,
+        language: BookLanguage = BookLanguage.ENGLISH
+    ): List<Book> = withContext(Dispatchers.IO) {
         runCatching {
             search(
                 subject = subject,
                 mode = SearchFilterMode.CLEAN,
                 sort = SearchSort.MOST_READ,
+                language = language,
                 limit = limit
             ).books
         }.getOrElse {

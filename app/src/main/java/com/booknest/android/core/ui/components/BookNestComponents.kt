@@ -1,9 +1,11 @@
 package com.booknest.android.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -279,6 +281,7 @@ fun SoftTextField(
 /**
  * Clean editorial book cover card used in carousels and grids.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BookCoverCard(
     book: Book,
@@ -289,12 +292,16 @@ fun BookCoverCard(
     showBookmarkRibbon: Boolean = false,
     showRemoveButton: Boolean = false,
     onRemoveClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     badgeLabel: String? = null
 ) {
     Column(
         modifier = modifier
             .width(width)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(
             modifier = Modifier

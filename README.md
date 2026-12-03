@@ -1,4 +1,4 @@
-# SpineBrew (BookNest) — Free Books to Read & Hear
+# BookNest — Free Books to Read & Hear
 
 A native **Android** reading and audiobook app built with **Kotlin** and **Jetpack Compose** (Material 3). It brings together millions of free public-domain books, original printed page scans, peer-reviewed university textbooks, and volunteer-read audiobooks inside a clean, minimalist editorial interface.
 

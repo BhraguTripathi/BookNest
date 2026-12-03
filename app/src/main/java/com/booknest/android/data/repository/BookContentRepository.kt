@@ -1,8 +1,10 @@
 package com.booknest.android.data.repository
 
 import android.content.Context
+import com.booknest.android.data.local.OfflineDownloadDao
 import com.booknest.android.data.model.AudioBookInfo
 import com.booknest.android.data.model.Book
+import com.booknest.android.data.model.BookEditionOption
 import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.IiifManifest
 import com.booknest.android.data.model.ParsedBookText
@@ -27,6 +29,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private data class ArchiveItemMeta(
+    val title: String?,
+    val year: String?,
     val languages: List<String>,
     val isBorrowable: Boolean
 )
@@ -38,6 +42,7 @@ class BookContentRepository @Inject constructor(
     private val iiifApi: IiifArchiveApi,
     private val okHttpClient: OkHttpClient,
     private val catalogRepository: BookCatalogRepository,
+    private val offlineDao: OfflineDownloadDao,
     private val json: Json
 ) {
     private val textCache = mutableMapOf<String, ParsedBookText>()
@@ -99,6 +104,21 @@ class BookContentRepository @Inject constructor(
         book: Book,
         language: BookLanguage = BookLanguage.ENGLISH
     ): ParsedBookText = withContext(Dispatchers.IO) {
+        // 1. Check persistent offline storage first so downloaded books open with zero internet
+        offlineDao.getByBookId(book.id)?.let { offline ->
+            if (offline.hasText && !offline.textPath.isNullOrBlank()) {
+                val offlineFile = File(offline.textPath)
+                if (offlineFile.exists()) {
+                    runCatching {
+                        json.decodeFromString<ParsedBookText>(offlineFile.readText(Charsets.UTF_8))
+                    }.getOrNull()?.let { parsed ->
+                        textCache[parsed.gutenbergId] = parsed
+                        return@withContext parsed
+                    }
+                }
+            }
+        }
+
         val gutId = resolveGutenbergId(book, language)
             ?: throw IllegalStateException("Project Gutenberg does not have a clean text edition of this book.")
 
@@ -130,6 +150,17 @@ class BookContentRepository @Inject constructor(
         book: Book,
         onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
+        // 1. Check persistent offline PDF first
+        offlineDao.getByBookId(book.id)?.let { offline ->
+            if (offline.hasPdf && !offline.pdfPath.isNullOrBlank()) {
+                val savedPdf = File(offline.pdfPath)
+                if (savedPdf.exists() && savedPdf.length() > 1024L) {
+                    onProgress(1f)
+                    return@withContext savedPdf
+                }
+            }
+        }
+
         val pdfDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
         val safeId = book.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val targetFile = File(pdfDir, "$safeId.pdf")
@@ -253,6 +284,55 @@ class BookContentRepository @Inject constructor(
         }
         scanCache[scanId] = manifest
         manifest
+    }
+
+    suspend fun loadIiifManifestById(scanId: String): IiifManifest = withContext(Dispatchers.IO) {
+        scanCache[scanId]?.let { return@withContext it }
+        val raw = iiifApi.getManifest(scanId)
+        val manifest = IiifArchiveApi.parseManifest(scanId, raw)
+        if (manifest.pages.isEmpty()) {
+            throw IllegalStateException("This Internet Archive scan contains no viewable pages.")
+        }
+        scanCache[scanId] = manifest
+        manifest
+    }
+
+    suspend fun listAvailableEditions(
+        book: Book,
+        language: BookLanguage = BookLanguage.ENGLISH,
+        currentItemId: String? = null
+    ): List<BookEditionOption> = withContext(Dispatchers.IO) {
+        val candidates = LinkedHashSet<String>()
+        currentItemId?.takeIf { it.isNotBlank() }?.let { candidates += it }
+        candidates.addAll(collectRankedCandidates(book, language))
+
+        candidates.take(8).map { id ->
+            val meta = inspectArchiveItem(id)
+            val matchedLang = BookLanguage.entries
+                .firstOrNull { it != BookLanguage.ANY && meta != null && matchesBookLanguage(meta.languages, it) }
+            val badge = matchedLang?.shortBadge
+                ?: meta?.languages?.firstOrNull()?.take(3)?.uppercase()
+                ?: language.shortBadge
+            BookEditionOption(
+                itemId = id,
+                title = meta?.title?.takeIf { it.isNotBlank() } ?: book.title,
+                year = meta?.year ?: book.year,
+                languageBadge = badge,
+                isBorrowable = meta?.isBorrowable ?: true,
+                isCurrent = id.equals(currentItemId, ignoreCase = true)
+            )
+        }
+    }
+
+    suspend fun selectManualEdition(
+        book: Book,
+        itemId: String,
+        language: BookLanguage
+    ) {
+        lendingIdCache["${book.id}:${language.code}"] = itemId
+        if (language == BookLanguage.ENGLISH) {
+            catalogRepository.updateEditionIds(book.id, scanId = itemId)
+        }
     }
 
     suspend fun resolveAndLoadAudiobook(
@@ -514,9 +594,18 @@ class BookContentRepository @Inject constructor(
                 val raw = resp.body?.string().orEmpty()
                 val root = json.parseToJsonElement(raw) as? JsonObject ?: return@use null
                 val resultObj = (root["result"] as? JsonObject) ?: root
+                val title = (resultObj["title"] as? JsonPrimitive)?.contentOrNull?.trim()
+                val year = ((resultObj["year"] as? JsonPrimitive)?.contentOrNull
+                    ?: (resultObj["date"] as? JsonPrimitive)?.contentOrNull)
+                    ?.take(4)
                 val langs = extractLanguagesFromMetadata(resultObj)
                 val borrowable = !InternetArchiveSessionManager.isMetadataPrintDisabledOnly(resultObj)
-                ArchiveItemMeta(languages = langs, isBorrowable = borrowable)
+                ArchiveItemMeta(
+                    title = title,
+                    year = year,
+                    languages = langs,
+                    isBorrowable = borrowable
+                )
             }
         }.getOrNull()
         if (meta != null) {

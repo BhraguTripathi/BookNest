@@ -8,6 +8,7 @@ import com.booknest.android.data.model.UserProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
@@ -33,12 +34,18 @@ class AuthRepository @Inject constructor(
         }
     }
 
+    val savedAccounts: Flow<List<UserProfile>> = userDao.observeAllUsers().map { entities ->
+        entities.map { UserProfile(id = it.id, name = it.name, email = it.email, isGuest = false) }
+    }
+
     suspend fun signUp(name: String, email: String, password: String): Result<UserProfile> =
         withContext(Dispatchers.IO) {
             val cleanName = name.trim()
             val cleanEmail = email.trim().lowercase()
-            if (cleanName.length < 2) return@withContext Result.failure(IllegalArgumentException("Please enter your name."))
-            if (cleanEmail.length < 4 || !cleanEmail.contains("@")) {
+            if (cleanName.length < 2) {
+                return@withContext Result.failure(IllegalArgumentException("Please enter your full name (at least 2 characters)."))
+            }
+            if (cleanEmail.length < 5 || !cleanEmail.contains("@") || !cleanEmail.substringAfter("@").contains(".")) {
                 return@withContext Result.failure(IllegalArgumentException("Please enter a valid email address."))
             }
             if (password.length < 6) {
@@ -46,7 +53,7 @@ class AuthRepository @Inject constructor(
             }
 
             if (userDao.findByEmail(cleanEmail) != null) {
-                return@withContext Result.failure(IllegalStateException("An account with this email already exists."))
+                return@withContext Result.failure(IllegalStateException("An account with this email already exists. Sign in instead."))
             }
 
             val salt = PasswordHasher.generateSalt()
@@ -74,12 +81,87 @@ class AuthRepository @Inject constructor(
             }
 
             val existing = userDao.findByEmail(identifier)
-                ?: return@withContext Result.failure(IllegalStateException("No local account found for this email. Tap Sign up below!"))
+                ?: return@withContext Result.failure(
+                    IllegalStateException("No account found for $identifier. Tap Create Account below!")
+                )
 
             if (!PasswordHasher.verify(password, existing.salt, existing.passwordHash)) {
-                return@withContext Result.failure(IllegalStateException("Incorrect password. Please try again."))
+                return@withContext Result.failure(
+                    IllegalStateException("Incorrect password. Tap 'Forgot password?' if you need to reset it.")
+                )
             }
 
+            prefs.setActiveUser(existing.id)
+            Result.success(UserProfile(existing.id, existing.name, existing.email, isGuest = false))
+        }
+
+    suspend fun signInSavedAccount(userId: String): Result<UserProfile> = withContext(Dispatchers.IO) {
+        val existing = userDao.findById(userId)
+            ?: return@withContext Result.failure(IllegalStateException("Account not found."))
+        prefs.setActiveUser(existing.id)
+        Result.success(UserProfile(existing.id, existing.name, existing.email, isGuest = false))
+    }
+
+    /**
+     * Signs in or provisions a profile returned by Android Credential Manager / Google Identity.
+     */
+    suspend fun signInWithVerifiedIdentity(email: String, displayName: String?): Result<UserProfile> =
+        withContext(Dispatchers.IO) {
+            val cleanEmail = email.trim().lowercase()
+            if (cleanEmail.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Selected credential had no email."))
+            }
+            val existing = userDao.findByEmail(cleanEmail)
+            if (existing != null) {
+                prefs.setActiveUser(existing.id)
+                return@withContext Result.success(
+                    UserProfile(existing.id, existing.name, existing.email, isGuest = false)
+                )
+            }
+
+            val fallbackName = displayName?.trim()?.takeIf { it.isNotBlank() }
+                ?: cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() }
+            val salt = PasswordHasher.generateSalt()
+            val randomSecret = UUID.randomUUID().toString()
+            val created = LocalUserEntity(
+                id = UUID.randomUUID().toString(),
+                name = fallbackName,
+                email = cleanEmail,
+                salt = salt,
+                passwordHash = PasswordHasher.hash(randomSecret, salt),
+                createdAt = System.currentTimeMillis()
+            )
+            userDao.insertUser(created)
+            prefs.setActiveUser(created.id)
+            Result.success(UserProfile(created.id, created.name, created.email, isGuest = false))
+        }
+
+    suspend fun findAccountForReset(email: String): Result<UserProfile> = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return@withContext Result.failure(IllegalArgumentException("Enter the email address for your account."))
+        }
+        val existing = userDao.findByEmail(cleanEmail)
+            ?: return@withContext Result.failure(
+                IllegalStateException("No account found on this device for $cleanEmail.")
+            )
+        Result.success(UserProfile(existing.id, existing.name, existing.email, isGuest = false))
+    }
+
+    suspend fun resetPassword(email: String, newPassword: String): Result<UserProfile> =
+        withContext(Dispatchers.IO) {
+            val cleanEmail = email.trim().lowercase()
+            if (newPassword.length < 6) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("New password must be at least 6 characters.")
+                )
+            }
+            val existing = userDao.findByEmail(cleanEmail)
+                ?: return@withContext Result.failure(IllegalStateException("Account not found."))
+
+            val newSalt = PasswordHasher.generateSalt()
+            val newHash = PasswordHasher.hash(newPassword, newSalt)
+            userDao.updatePassword(existing.id, newSalt, newHash)
             prefs.setActiveUser(existing.id)
             Result.success(UserProfile(existing.id, existing.name, existing.email, isGuest = false))
         }

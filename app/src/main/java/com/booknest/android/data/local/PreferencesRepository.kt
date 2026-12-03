@@ -45,6 +45,7 @@ class PreferencesRepository @Inject constructor(
         val READER_TONE = stringPreferencesKey("reader_tone")
         val READER_FONT = stringPreferencesKey("reader_font")
         val READER_SCROLL_MODE = booleanPreferencesKey("reader_scroll_mode")
+        val READER_VOLUME_PAGING = booleanPreferencesKey("reader_volume_paging")
         val BOOK_LANGUAGE = stringPreferencesKey("preferred_book_language")
 
         val SRC_GUTENBERG = booleanPreferencesKey("src_gutenberg")
@@ -96,7 +97,8 @@ class PreferencesRepository @Inject constructor(
             scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false,
             language = runCatching {
                 BookLanguage.valueOf(prefs[Keys.BOOK_LANGUAGE] ?: BookLanguage.ENGLISH.name)
-            }.getOrDefault(BookLanguage.ENGLISH)
+            }.getOrDefault(BookLanguage.ENGLISH),
+            volumeKeyPaging = prefs[Keys.READER_VOLUME_PAGING] ?: true
         )
     }
 
@@ -184,7 +186,8 @@ class PreferencesRepository @Inject constructor(
                 scrollMode = prefs[Keys.READER_SCROLL_MODE] ?: false,
                 language = runCatching {
                     BookLanguage.valueOf(prefs[Keys.BOOK_LANGUAGE] ?: BookLanguage.ENGLISH.name)
-                }.getOrDefault(BookLanguage.ENGLISH)
+                }.getOrDefault(BookLanguage.ENGLISH),
+                volumeKeyPaging = prefs[Keys.READER_VOLUME_PAGING] ?: true
             )
             val updated = transform(current)
             prefs[Keys.FONT_SIZE_SP] = updated.fontSizeSp.coerceIn(14, 28)
@@ -192,6 +195,7 @@ class PreferencesRepository @Inject constructor(
             prefs[Keys.READER_FONT] = updated.fontFace.name
             prefs[Keys.READER_SCROLL_MODE] = updated.scrollMode
             prefs[Keys.BOOK_LANGUAGE] = updated.language.name
+            prefs[Keys.READER_VOLUME_PAGING] = updated.volumeKeyPaging
         }
     }
 

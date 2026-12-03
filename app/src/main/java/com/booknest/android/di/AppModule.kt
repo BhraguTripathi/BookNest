@@ -7,6 +7,7 @@ import com.booknest.android.data.local.BookDao
 import com.booknest.android.data.local.BookNestDatabase
 import com.booknest.android.data.local.LibraryDao
 import com.booknest.android.data.local.LocalUserDao
+import com.booknest.android.data.local.OfflineDownloadDao
 import com.booknest.android.data.local.SessionAndInterestDao
 import com.booknest.android.data.remote.FreeDictionaryApi
 import com.booknest.android.data.remote.IiifArchiveApi
@@ -19,10 +20,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -41,16 +44,21 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            val req = chain.request().newBuilder()
-                .header("User-Agent", "BookNest-Android/1.0 (https://openlibrary.org)")
-                .build()
-            chain.proceed(req)
-        }
-        .build()
+    fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient {
+        val httpCacheDir = File(context.cacheDir, "http_cache")
+        val cache = Cache(httpCacheDir, 50L * 1024L * 1024L) // 50 MB HTTP response cache
+        return OkHttpClient.Builder()
+            .cache(cache)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "BookNest-Android/1.1 (https://openlibrary.org)")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+    }
 
     private fun buildRetrofit(baseUrl: String, client: OkHttpClient, json: Json): Retrofit =
         Retrofit.Builder()
@@ -88,7 +96,8 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BookNestDatabase =
         Room.databaseBuilder(context, BookNestDatabase::class.java, "booknest.db")
-            .fallbackToDestructiveMigration()
+            .addMigrations(BookNestDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigrationOnDowngrade()
             .build()
 
     @Provides
@@ -105,4 +114,7 @@ object AppModule {
 
     @Provides
     fun provideLocalUserDao(db: BookNestDatabase): LocalUserDao = db.localUserDao()
+
+    @Provides
+    fun provideOfflineDownloadDao(db: BookNestDatabase): OfflineDownloadDao = db.offlineDownloadDao()
 }

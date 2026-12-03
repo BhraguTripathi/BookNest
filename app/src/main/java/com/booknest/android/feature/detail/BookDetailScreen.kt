@@ -32,12 +32,15 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -433,6 +436,114 @@ fun BookDetailScreen(
                                         color = SurfaceWhite,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Offline Download strip for public-domain books, OpenStax textbooks & LibriVox audio
+                if (state.canDownloadOffline) {
+                    Spacer(Modifier.height(14.dp))
+                    val offline = state.offlineInfo
+                    val isSavedOffline = offline?.isAvailableOffline == true
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSavedOffline) Color(0xFFE6F4EA) else InputFill,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isSavedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.FileDownload,
+                                    contentDescription = null,
+                                    tint = if (isSavedOffline) Color(0xFF1E7E34) else CoralAccent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val sizeMb = ((offline?.totalBytes ?: 0L) / (1024f * 1024f))
+                                    Text(
+                                        text = when {
+                                            state.isDownloadingOffline -> state.offlineStatusLabel ?: "Downloading for offline use…"
+                                            isSavedOffline -> {
+                                                val kinds = buildList {
+                                                    if (offline?.hasText == true) add("Book")
+                                                    if (offline?.hasPdf == true) add("PDF")
+                                                    if (offline?.hasAudio == true) add("Audio")
+                                                }.joinToString(" + ")
+                                                val sizeTxt = if (sizeMb >= 0.1f) String.format(" · %.1f MB", sizeMb) else ""
+                                                "Saved Offline ($kinds$sizeTxt)"
+                                            }
+                                            book.kind == BookKind.TEXTBOOK -> "Download textbook PDF for offline study"
+                                            else -> "Save public-domain edition for offline reading"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = InkPrimary
+                                    )
+                                }
+                                if (isSavedOffline && !state.isDownloadingOffline) {
+                                    TextButton(onClick = viewModel::removeOfflineDownload) {
+                                        Text("Remove", color = CoralAccent, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+
+                            if (state.isDownloadingOffline) {
+                                LinearProgressIndicator(
+                                    progress = { state.offlineProgress.coerceIn(0f, 1f) },
+                                    color = CoralAccent,
+                                    trackColor = SurfaceWhite,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val bookSaved = offline?.hasText == true || offline?.hasPdf == true
+                                    if (!bookSaved) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = CharcoalDark,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { viewModel.downloadForOffline(includeAudio = false) }
+                                        ) {
+                                            Text(
+                                                text = if (book.kind == BookKind.TEXTBOOK) "Download PDF" else "Save Book Offline",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = SurfaceWhite,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    }
+                                    if (book.kind != BookKind.TEXTBOOK && state.sources.librivox && offline?.hasAudio != true) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = CoralAccent,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { viewModel.downloadForOffline(includeAudio = true) }
+                                        ) {
+                                            Text(
+                                                text = "Save Audio Offline",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = SurfaceWhite,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

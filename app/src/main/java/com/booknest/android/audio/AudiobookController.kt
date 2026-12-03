@@ -14,6 +14,7 @@ import com.booknest.android.data.model.AudioBookInfo
 import com.booknest.android.data.model.AudioTrack
 import com.booknest.android.data.model.Book
 import com.booknest.android.data.repository.BookContentRepository
+import com.booknest.android.data.repository.OfflineDownloadManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,7 @@ data class AudioPlayerState(
 class AudiobookController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val contentRepository: BookContentRepository,
+    private val offlineDownloadManager: OfflineDownloadManager,
     private val prefs: PreferencesRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -128,7 +130,8 @@ class AudiobookController @Inject constructor(
             }
 
             runCatching {
-                val info: AudioBookInfo = contentRepository.resolveAndLoadAudiobook(book)
+                val info: AudioBookInfo = offlineDownloadManager.loadOfflineAudiobook(book.id)
+                    ?: contentRepository.resolveAndLoadAudiobook(book)
                 val speed = prefs.audioPlaybackSpeed.first()
                 val saved = prefs.savedAudioResume.first()
                 val resumeTrack = if (saved?.bookId == book.id) {

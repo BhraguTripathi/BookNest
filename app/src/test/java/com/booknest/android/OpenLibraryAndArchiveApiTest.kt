@@ -1,5 +1,10 @@
 package com.booknest.android
 
+import androidx.compose.ui.geometry.Offset
+import com.booknest.android.data.local.PasswordHasher
+import com.booknest.android.data.model.Book
+import com.booknest.android.data.model.BookAccess
+import com.booknest.android.data.model.BookKind
 import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.SearchEra
 import com.booknest.android.data.model.SearchFilterMode
@@ -11,6 +16,9 @@ import com.booknest.android.data.repository.ActiveLoan
 import com.booknest.android.data.repository.BookContentRepository
 import com.booknest.android.data.repository.BorrowDuration
 import com.booknest.android.data.repository.InternetArchiveSessionManager
+import com.booknest.android.data.repository.OfflineDownloadManager
+import com.booknest.android.feature.auth.AuthUiState
+import com.booknest.android.feature.reader.clampZoomPanOffset
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -432,5 +440,73 @@ class OpenLibraryAndArchiveApiTest {
             maxCount = 5
         )
         assertEquals(listOf("spanish_edition_01"), spanishCandidates)
+    }
+
+    @Test
+    fun evaluatesAuthPasswordStrengthAndSaltedHashing() {
+        assertEquals(0, AuthUiState(password = "").passwordStrengthScore)
+        assertEquals("Weak", AuthUiState(password = "abcdef").passwordStrengthLabel)
+        assertEquals("Fair", AuthUiState(password = "abcde1").passwordStrengthLabel)
+        assertEquals("Good", AuthUiState(password = "abcdef1234").passwordStrengthLabel)
+        assertEquals("Strong", AuthUiState(password = "BookNest#2026").passwordStrengthLabel)
+
+        val salt1 = PasswordHasher.generateSalt()
+        val hash1 = PasswordHasher.hash("MySecretPass1!", salt1)
+        assertTrue(PasswordHasher.verify("MySecretPass1!", salt1, hash1))
+        assertFalse(PasswordHasher.verify("WrongPass", salt1, hash1))
+
+        val salt2 = PasswordHasher.generateSalt()
+        val hash2 = PasswordHasher.hash("ResetPass#99", salt2)
+        assertTrue(PasswordHasher.verify("ResetPass#99", salt2, hash2))
+        assertFalse(PasswordHasher.verify("MySecretPass1!", salt2, hash2))
+    }
+
+    @Test
+    fun enforcesOfflineDownloadDrmRulesAndSafeFileIds() {
+        val publicBook = Book(
+            id = "/works/OL1W",
+            title = "Pride and Prejudice",
+            author = "Jane Austen",
+            access = BookAccess.PUBLIC,
+            gutId = "1342"
+        )
+        val textbook = Book(
+            id = "openstax_calc_v1",
+            title = "Calculus Volume 1",
+            author = "OpenStax",
+            kind = BookKind.TEXTBOOK,
+            access = BookAccess.PUBLIC,
+            pdfUrl = "https://openstax.org/calc.pdf"
+        )
+        val borrowedOnlyBook = Book(
+            id = "/works/OL48W",
+            title = "The 48 Laws of Power",
+            author = "Robert Greene",
+            access = BookAccess.BORROWABLE,
+            scanId = "isbn_9780670881468"
+        )
+        val hybridBorrowableWithGutenberg = borrowedOnlyBook.copy(gutId = "99999")
+
+        assertTrue(OfflineDownloadManager.isBookEligibleForOffline(publicBook))
+        assertTrue(OfflineDownloadManager.isBookEligibleForOffline(textbook))
+        assertFalse(OfflineDownloadManager.isBookEligibleForOffline(borrowedOnlyBook))
+        assertTrue(OfflineDownloadManager.isBookEligibleForOffline(hybridBorrowableWithGutenberg))
+        assertEquals("_works_OL48W", OfflineDownloadManager.safeFileId("/works/OL48W"))
+    }
+
+    @Test
+    fun clampsZoomPanOffsetsWithinPageBounds() {
+        assertEquals(
+            Offset.Zero,
+            clampZoomPanOffset(Offset(150f, -120f), scale = 1.0f, widthPx = 1000, heightPx = 1600)
+        )
+        val clamped2x = clampZoomPanOffset(
+            rawOffset = Offset(900f, -1200f),
+            scale = 2.0f,
+            widthPx = 1000,
+            heightPx = 1600
+        )
+        assertEquals(500f, clamped2x.x, 0.01f)
+        assertEquals(-800f, clamped2x.y, 0.01f)
     }
 }

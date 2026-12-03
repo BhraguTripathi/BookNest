@@ -237,6 +237,7 @@ enum class SearchSort(val key: String, val label: String, val apiParam: String?)
     NEWEST("new", "Newest first", "new")
 }
 
+@Serializable
 data class BookParagraph(
     val index: Int,
     val text: String,
@@ -245,6 +246,7 @@ data class BookParagraph(
     val isOpeningDropCap: Boolean = false
 )
 
+@Serializable
 data class BookChapter(
     val index: Int,
     val label: String,
@@ -255,6 +257,7 @@ data class BookChapter(
     val shareFraction: Float
 )
 
+@Serializable
 data class ParsedBookText(
     val gutenbergId: String,
     val chapters: List<BookChapter>,
@@ -285,6 +288,7 @@ data class IiifManifest(
     val pages: List<IiifPage>
 )
 
+@Serializable
 data class AudioTrack(
     val index: Int,
     val title: String,
@@ -292,6 +296,7 @@ data class AudioTrack(
     val durationSec: Int?
 )
 
+@Serializable
 data class AudioBookInfo(
     val itemIdentifier: String,
     val runtimeLabel: String?,
@@ -332,8 +337,29 @@ data class ReaderPreferences(
     val tone: com.booknest.android.core.ui.theme.ReaderTone = com.booknest.android.core.ui.theme.ReaderTone.PAPER,
     val fontFace: ReaderFontFace = ReaderFontFace.SERIF,
     val scrollMode: Boolean = false,
-    val language: BookLanguage = BookLanguage.ENGLISH
+    val language: BookLanguage = BookLanguage.ENGLISH,
+    val volumeKeyPaging: Boolean = true
 )
+
+data class BookEditionOption(
+    val itemId: String,
+    val title: String,
+    val year: String? = null,
+    val languageBadge: String = "EN",
+    val isBorrowable: Boolean = true,
+    val isCurrent: Boolean = false
+)
+
+data class OfflineDownloadInfo(
+    val bookId: String,
+    val hasText: Boolean = false,
+    val hasPdf: Boolean = false,
+    val hasAudio: Boolean = false,
+    val totalBytes: Long = 0L,
+    val updatedAtMs: Long = 0L
+) {
+    val isAvailableOffline: Boolean get() = hasText || hasPdf || hasAudio
+}
 
 data class ReadingStats(
     val secondsThisWeek: Long = 0L,

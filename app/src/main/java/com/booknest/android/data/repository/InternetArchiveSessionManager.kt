@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.webkit.CookieManager
 import com.booknest.android.data.local.PreferencesRepository
+import com.booknest.android.data.local.SecureTokenStore
+import com.booknest.android.work.LoanWorkScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,6 +125,8 @@ class InternetArchiveSessionManager @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val json: Json,
     private val prefsRepo: PreferencesRepository,
+    private val secureTokenStore: SecureTokenStore,
+    private val loanWorkScheduler: LoanWorkScheduler,
 ) {
     private val _sessionState = MutableStateFlow(InternetArchiveSession())
     val sessionState: StateFlow<InternetArchiveSession> = _sessionState.asStateFlow()
@@ -140,6 +144,16 @@ class InternetArchiveSessionManager @Inject constructor(
         refreshSession()
     }
 
+    private fun resolveLoanToken(itemId: String): String? {
+        loanTokens[itemId]?.let { return it }
+        val decrypted = secureTokenStore.getToken("loan_tok_$itemId")?.takeIf { it.isNotBlank() }
+        if (decrypted != null) {
+            loanTokens[itemId] = decrypted
+            storeLoanTokenCookies(itemId, decrypted)
+        }
+        return decrypted
+    }
+
     fun refreshSession(): InternetArchiveSession {
         val parsed = runCatching {
             val cm = CookieManager.getInstance()
@@ -153,6 +167,7 @@ class InternetArchiveSessionManager @Inject constructor(
 
     fun disconnect() {
         loanTokens.clear()
+        secureTokenStore.clearAll()
         runCatching {
             val cm = CookieManager.getInstance()
             cm.removeAllCookies(null)
@@ -318,6 +333,7 @@ class InternetArchiveSessionManager @Inject constructor(
 
         if (!token.isNullOrBlank()) {
             loanTokens[identifier] = token
+            secureTokenStore.putToken("loan_tok_$identifier", token)
             storeLoanTokenCookies(identifier, token)
         }
 
@@ -335,6 +351,7 @@ class InternetArchiveSessionManager @Inject constructor(
             expiresAtMs = now + duration.durationMs
         )
         upsertActiveLoan(newLoan)
+        loanWorkScheduler.scheduleForLoan(newLoan)
 
         val effectiveLabel = if (primaryAction == "browse_book" && duration.hours >= 24) {
             "Borrowed (1-hour IA session · Auto-returns)"
@@ -354,7 +371,9 @@ class InternetArchiveSessionManager @Inject constructor(
         bookId: String? = null,
     ): LendingActionResult = withContext(Dispatchers.IO) {
         removeActiveLoan(bookId = bookId, itemId = identifier)
+        bookId?.let { loanWorkScheduler.cancelForBook(it) }
         loanTokens.remove(identifier)
+        secureTokenStore.removeToken("loan_tok_$identifier")
         clearLoanTokenCookies(identifier)
 
         val (isConnected) = refreshSession()
@@ -395,7 +414,10 @@ class InternetArchiveSessionManager @Inject constructor(
 
         val isConnected = refreshSession().isConnected
         for (loan in expired) {
+            loanWorkScheduler.cancelForBook(loan.bookId)
             loanTokens.remove(loan.itemId)
+            secureTokenStore.removeToken("loan_tok_${loan.itemId}")
+            clearLoanTokenCookies(loan.itemId)
             if (isConnected) {
                 runCatching { postLoanAction(identifier = loan.itemId, action = "return_loan") }
             }
@@ -472,7 +494,7 @@ class InternetArchiveSessionManager @Inject constructor(
 
         val encodedItemPath = URLEncoder.encode(dir, "UTF-8")
         val encodedSubPrefix = URLEncoder.encode(subPrefix, "UTF-8")
-        val tokenParam = loanTokens[itemId]?.let { "&token=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        val tokenParam = resolveLoanToken(itemId)?.let { "&token=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
         val brUrl = "https://$server/BookReader/BookReaderJSIA.php" +
             "?id=${URLEncoder.encode(itemId, "UTF-8")}" +
             "&itemPath=$encodedItemPath" +

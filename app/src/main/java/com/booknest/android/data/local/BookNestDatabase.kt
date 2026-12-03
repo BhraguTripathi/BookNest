@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.booknest.android.data.model.Book
 import com.booknest.android.data.model.BookAccess
 import com.booknest.android.data.model.BookKind
@@ -291,8 +293,48 @@ interface LocalUserDao {
     @Query("SELECT * FROM local_users WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): LocalUserEntity?
 
+    @Query("SELECT * FROM local_users ORDER BY createdAt DESC")
+    fun observeAllUsers(): Flow<List<LocalUserEntity>>
+
+    @Query("SELECT * FROM local_users ORDER BY createdAt DESC")
+    suspend fun getAllUsers(): List<LocalUserEntity>
+
     @Query("UPDATE local_users SET name = :newName WHERE id = :id")
     suspend fun updateName(id: String, newName: String)
+
+    @Query("UPDATE local_users SET salt = :salt, passwordHash = :passwordHash WHERE id = :id")
+    suspend fun updatePassword(id: String, salt: String, passwordHash: String)
+}
+
+@Entity(tableName = "offline_downloads")
+data class OfflineDownloadEntity(
+    @PrimaryKey val bookId: String,
+    val hasText: Boolean = false,
+    val hasPdf: Boolean = false,
+    val hasAudio: Boolean = false,
+    val textPath: String? = null,
+    val pdfPath: String? = null,
+    val audioDirPath: String? = null,
+    val totalBytes: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+@Dao
+interface OfflineDownloadDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: OfflineDownloadEntity)
+
+    @Query("SELECT * FROM offline_downloads WHERE bookId = :bookId LIMIT 1")
+    suspend fun getByBookId(bookId: String): OfflineDownloadEntity?
+
+    @Query("SELECT * FROM offline_downloads WHERE bookId = :bookId LIMIT 1")
+    fun observeByBookId(bookId: String): Flow<OfflineDownloadEntity?>
+
+    @Query("SELECT * FROM offline_downloads ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<OfflineDownloadEntity>>
+
+    @Query("DELETE FROM offline_downloads WHERE bookId = :bookId")
+    suspend fun deleteByBookId(bookId: String)
 }
 
 @Database(
@@ -303,10 +345,11 @@ interface LocalUserDao {
         BookmarkEntity::class,
         ReadingSessionEntity::class,
         InterestScoreEntity::class,
-        LocalUserEntity::class
+        LocalUserEntity::class,
+        OfflineDownloadEntity::class
     ],
-    version = 1,
-    exportSchema = false
+    version = 2,
+    exportSchema = true
 )
 abstract class BookNestDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
@@ -314,4 +357,28 @@ abstract class BookNestDatabase : RoomDatabase() {
     abstract fun annotationDao(): AnnotationDao
     abstract fun sessionAndInterestDao(): SessionAndInterestDao
     abstract fun localUserDao(): LocalUserDao
+    abstract fun offlineDownloadDao(): OfflineDownloadDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `offline_downloads` (
+                        `bookId` TEXT NOT NULL,
+                        `hasText` INTEGER NOT NULL DEFAULT 0,
+                        `hasPdf` INTEGER NOT NULL DEFAULT 0,
+                        `hasAudio` INTEGER NOT NULL DEFAULT 0,
+                        `textPath` TEXT,
+                        `pdfPath` TEXT,
+                        `audioDirPath` TEXT,
+                        `totalBytes` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`bookId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+    }
 }

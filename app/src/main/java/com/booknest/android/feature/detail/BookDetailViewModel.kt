@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.booknest.android.data.local.PreferencesRepository
 import com.booknest.android.data.model.Book
+import com.booknest.android.data.model.OfflineDownloadInfo
 import com.booknest.android.data.model.ReaderMode
 import com.booknest.android.data.model.SourceToggles
 import com.booknest.android.data.repository.ActiveLoan
@@ -14,6 +15,7 @@ import com.booknest.android.data.repository.BorrowDuration
 import com.booknest.android.data.repository.InternetArchiveSession
 import com.booknest.android.data.repository.InternetArchiveSessionManager
 import com.booknest.android.data.repository.LibraryRepository
+import com.booknest.android.data.repository.OfflineDownloadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +42,11 @@ data class BookDetailUiState(
     val iaSession: InternetArchiveSession = InternetArchiveSession(),
     val activeLoan: ActiveLoan? = null,
     val isBorrowActionRunning: Boolean = false,
+    val canDownloadOffline: Boolean = false,
+    val offlineInfo: OfflineDownloadInfo? = null,
+    val isDownloadingOffline: Boolean = false,
+    val offlineProgress: Float = 0f,
+    val offlineStatusLabel: String? = null,
     val statusNotice: String? = null
 )
 
@@ -49,6 +56,7 @@ class BookDetailViewModel @Inject constructor(
     private val catalogRepository: BookCatalogRepository,
     private val contentRepository: BookContentRepository,
     private val libraryRepository: LibraryRepository,
+    private val offlineDownloadManager: OfflineDownloadManager,
     private val prefs: PreferencesRepository,
     private val iaSessionManager: InternetArchiveSessionManager
 ) : ViewModel() {
@@ -78,12 +86,19 @@ class BookDetailViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            offlineDownloadManager.observeForBook(bookId).collect { info ->
+                _uiState.update { it.copy(offlineInfo = info) }
+            }
+        }
+
+        viewModelScope.launch {
             val loaded = catalogRepository.getBook(bookId)
             _uiState.update {
                 it.copy(
                     book = loaded,
                     isLoading = false,
-                    description = loaded?.blurb
+                    description = loaded?.blurb,
+                    canDownloadOffline = loaded?.let(offlineDownloadManager::canDownloadForOffline) ?: false
                 )
             }
 
@@ -189,6 +204,60 @@ class BookDetailViewModel @Inject constructor(
                     activeLoan = null,
                     statusNotice = res.message
                 )
+            }
+        }
+    }
+
+    fun downloadForOffline(includeAudio: Boolean = false) {
+        val book = _uiState.value.book ?: return
+        if (_uiState.value.isDownloadingOffline) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingOffline = true,
+                    offlineProgress = 0.02f,
+                    offlineStatusLabel = "Starting offline download…"
+                )
+            }
+            offlineDownloadManager.downloadBookForOffline(
+                book = book,
+                includeAudio = includeAudio,
+                onProgress = { pct, label ->
+                    _uiState.update { cur ->
+                        cur.copy(offlineProgress = pct, offlineStatusLabel = label)
+                    }
+                }
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingOffline = false,
+                        offlineProgress = 1f,
+                        offlineStatusLabel = null,
+                        statusNotice = if (includeAudio) {
+                            "Audiobook saved for offline listening"
+                        } else {
+                            "Book saved for offline reading"
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingOffline = false,
+                        offlineProgress = 0f,
+                        offlineStatusLabel = null,
+                        statusNotice = err.message ?: "Offline download failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeOfflineDownload() {
+        viewModelScope.launch {
+            offlineDownloadManager.removeOfflineDownload(bookId)
+            _uiState.update {
+                it.copy(statusNotice = "Removed offline copy")
             }
         }
     }

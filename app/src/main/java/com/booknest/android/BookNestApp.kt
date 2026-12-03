@@ -1,5 +1,7 @@
 package com.booknest.android
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,18 +27,17 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import com.booknest.android.feature.player.MiniAudioPlayerBar
 import com.booknest.android.feature.profile.ProfileSourcesScreen
 import com.booknest.android.feature.reader.BookReaderScreen
 import com.booknest.android.feature.search.SearchDiscoverScreen
+import com.booknest.android.feature.splash.BookNestSplashScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
@@ -155,25 +157,30 @@ fun BookNestApp(
 ) {
     val startDest by rootViewModel.startDestination.collectAsStateWithLifecycle()
     val audioState by rootViewModel.audiobookController.state.collectAsStateWithLifecycle()
+    var splashMinElapsed by remember { mutableStateOf(false) }
 
-    when (startDest) {
-        AppStartDestination.Loading -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(SurfaceWhite),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = CoralAccent)
-            }
-        }
+    LaunchedEffect(Unit) {
+        delay(650L)
+        splashMinElapsed = true
+    }
 
-        else -> {
+    val showSplash = startDest == AppStartDestination.Loading || !splashMinElapsed
+
+    Crossfade(
+        targetState = showSplash,
+        animationSpec = tween(durationMillis = 360),
+        label = "rootSplashCrossfade"
+    ) { isSplashVisible ->
+        if (isSplashVisible) {
+            BookNestSplashScreen()
+        } else {
             val navController = rememberNavController()
-            val initialRoute = when (startDest) {
-                AppStartDestination.Onboarding -> "onboarding"
-                AppStartDestination.Auth -> "auth"
-                else -> "main"
+            val initialRoute = remember {
+                when (startDest) {
+                    AppStartDestination.Onboarding -> "onboarding"
+                    AppStartDestination.Auth -> "auth"
+                    else -> "main"
+                }
             }
 
             Box(modifier = Modifier.fillMaxSize()) {

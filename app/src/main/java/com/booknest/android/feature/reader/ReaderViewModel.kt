@@ -10,6 +10,7 @@ import com.booknest.android.data.local.PreferencesRepository
 import com.booknest.android.data.model.Book
 import com.booknest.android.data.model.BookAccess
 import com.booknest.android.data.model.BookChapter
+import com.booknest.android.data.model.BookEditionOption
 import com.booknest.android.data.model.BookKind
 import com.booknest.android.data.model.BookLanguage
 import com.booknest.android.data.model.BookParagraph
@@ -86,7 +87,10 @@ data class ReaderUiState(
     val highlights: List<ReadingHighlight> = emptyList(),
     val bookmarks: List<ReadingBookmark> = emptyList(),
     val dictionaryPopup: DictionaryPopupState? = null,
-    val highlightEditorParagraph: BookParagraph? = null
+    val highlightEditorParagraph: BookParagraph? = null,
+    val showEditionPicker: Boolean = false,
+    val isLoadingEditions: Boolean = false,
+    val availableEditions: List<BookEditionOption> = emptyList()
 ) {
     val currentChapter: BookChapter?
         get() = parsedText?.chapters?.getOrNull(currentChapterIndex)
@@ -464,19 +468,6 @@ class ReaderViewModel @Inject constructor(
         prefetchAdjacentLendingPages(clamped)
     }
 
-    fun onEmbedPageReported(pageIndex: Int) {
-        val safePage = pageIndex.coerceAtLeast(0)
-        val totalPages = _uiState.value.lendingManifest?.totalPages?.coerceAtLeast(1)
-            ?: _uiState.value.book?.pages?.coerceAtLeast(1)
-            ?: (safePage + 1).coerceAtLeast(1)
-        if (safePage != _uiState.value.currentLendingPage) pagesTurned++
-        val pct = ((safePage + 1).toFloat() / totalPages.coerceAtLeast(1)).coerceIn(0f, 1f)
-        _uiState.update {
-            it.copy(currentLendingPage = safePage, bookProgressPct = pct)
-        }
-        persistProgress()
-    }
-
     private suspend fun loadScanContent(
         book: Book,
         savedScanPage: Int,
@@ -809,6 +800,76 @@ class ReaderViewModel @Inject constructor(
 
     fun setScrollMode(scroll: Boolean) {
         viewModelScope.launch { prefsRepo.updateReaderPreferences { it.copy(scrollMode = scroll) } }
+    }
+
+    fun setVolumeKeyPaging(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.updateReaderPreferences { it.copy(volumeKeyPaging = enabled) } }
+    }
+
+    fun openEditionPicker() {
+        val book = _uiState.value.book ?: return
+        val currentId = when (_uiState.value.mode) {
+            ReaderMode.LENDING -> _uiState.value.lendingItemId
+            ReaderMode.SCAN -> _uiState.value.scanManifest?.identifier ?: book.scanId
+            else -> book.scanId
+        }
+        _uiState.update {
+            it.copy(showEditionPicker = true, isLoadingEditions = true)
+        }
+        viewModelScope.launch {
+            val lang = _uiState.value.prefs.language
+            val editions = runCatching {
+                contentRepository.listAvailableEditions(
+                    book = book,
+                    language = lang,
+                    currentItemId = currentId
+                )
+            }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(isLoadingEditions = false, availableEditions = editions)
+            }
+        }
+    }
+
+    fun dismissEditionPicker() {
+        _uiState.update { it.copy(showEditionPicker = false) }
+    }
+
+    fun switchToEdition(edition: BookEditionOption) {
+        val book = _uiState.value.book ?: return
+        viewModelScope.launch {
+            val lang = _uiState.value.prefs.language
+            contentRepository.selectManualEdition(book, edition.itemId, lang)
+            lendingBitmapCache.evictAll()
+            _uiState.update {
+                it.copy(
+                    showEditionPicker = false,
+                    isLoading = true,
+                    loadingMessage = "Switching to edition ${edition.itemId}…",
+                    lendingEmbedReloadNonce = it.lendingEmbedReloadNonce + 1
+                )
+            }
+            if (_uiState.value.mode == ReaderMode.SCAN) {
+                runCatching { contentRepository.loadIiifManifestById(edition.itemId) }
+                    .onSuccess { manifest ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                mode = ReaderMode.SCAN,
+                                scanManifest = manifest,
+                                currentScanPage = 0,
+                                bookProgressPct = (1f / manifest.pages.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            )
+                        }
+                        persistProgress()
+                    }
+                    .onFailure {
+                        loadLendingContent(book.copy(scanId = edition.itemId), 0, lang)
+                    }
+            } else {
+                loadLendingContent(book.copy(scanId = edition.itemId), 0, lang)
+            }
+        }
     }
 
     fun setBookLanguage(language: BookLanguage) {

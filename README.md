@@ -113,3 +113,9 @@ Install the generated APK on a connected Android phone:
 ```bash
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
+
+---
+
+## License
+
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
